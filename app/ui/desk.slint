@@ -1,0 +1,150 @@
+import { Theme } from "theme.slint";
+import { SettingRow } from "views.slint";
+
+// Schreibtisch-Tafel: liegt schwarz auf den anderen Bildschirmen, solange SofaOS am Fernseher läuft.
+// Mit der Maus bedienbar (Einstellungen, Beenden). Responsiv – passt auf jede Monitorgröße.
+
+component Button inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary;
+    callback clicked();
+    height: 52px;
+    width: t.preferred-width + 56px;
+    border-radius: 26px;
+    background: root.primary ? (ta.has-hover ? #FFFFFF : Theme.fg) : (ta.has-hover ? Theme.low2 : Theme.low);
+    animate background { duration: 120ms; }
+    t := Text { text: root.label; font-size: 18px; font-weight: 600; color: root.primary ? Theme.bg : Theme.fg; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component Small inherits Rectangle {
+    in property <string> label;
+    callback clicked();
+    width: 36px; height: 36px; border-radius: 18px;
+    background: ta.has-hover ? Theme.low2 : Theme.low;
+    Text { text: root.label; font-size: 20px; color: Theme.fg; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component Logo inherits Rectangle {
+    in property <length> size: 96px;
+    width: root.size; height: root.size;
+    Rectangle { width: root.size * 0.64; height: self.width; border-radius: self.width / 2; border-width: root.size * 0.065; border-color: #62626A; }
+    Rectangle { width: root.size * 0.30; height: self.width; border-radius: self.width / 2; background: Theme.fg; }
+}
+
+export component DeskWindow inherits Window {
+    title: "SofaOS – Schreibtisch";
+    icon: @image-url("../assets/icon-256.png");
+    no-frame: true;
+    background: Theme.bg;
+    default-font-family: "Segoe UI Variable Display";
+    preferred-width: 1280px;
+    preferred-height: 720px;
+
+    in property <bool> main: true;          // nur die Haupt-Tafel hat Bedienelemente
+    in property <string> tv-name;
+    in property <string> clock;
+    in-out property <bool> settings-open;
+    in property <[string]> categories;
+    in property <int> cat-index;
+    in property <[SettingRow]> rows;
+    callback quit();
+    callback toggle-settings();
+    callback select-cat(int);
+    callback row-step(int, int);            // Zeile, Richtung (0 = wie Klick/A)
+
+    if !root.settings-open || !root.main: VerticalLayout {
+        alignment: center;
+        spacing: 18px;
+        HorizontalLayout { alignment: center; Logo { size: root.main ? 112px : 64px; } }
+        HorizontalLayout {
+            alignment: center;
+            Text { text: "SofaOS"; font-size: root.main ? 44px : 26px; font-weight: 600; color: root.main ? Theme.fg : Theme.ghost; }
+        }
+        if root.main: HorizontalLayout {
+            alignment: center;
+            Text {
+                text: "Läuft auf " + (root.tv-name == "" ? "dem Fernseher" : root.tv-name) + "  ·  " + root.clock;
+                font-size: 18px; color: Theme.mid;
+            }
+        }
+        if root.main: HorizontalLayout {
+            alignment: center; spacing: 12px; padding-top: 24px;
+            Button { label: "Einstellungen"; clicked => { root.toggle-settings(); } }
+            Button { label: "SofaOS beenden"; primary: true; clicked => { root.quit(); } }
+        }
+    }
+
+    if root.settings-open && root.main: Rectangle {
+        width: min(1000px, root.width - 96px);
+        height: min(640px, root.height - 96px);
+        VerticalLayout {
+            spacing: 28px;
+            HorizontalLayout {
+                spacing: 16px;
+                Text { text: "Einstellungen"; font-size: 30px; font-weight: 600; color: Theme.fg; vertical-alignment: center; horizontal-stretch: 1; }
+                Button { label: "Fertig"; primary: true; clicked => { root.toggle-settings(); } }
+            }
+            HorizontalLayout {
+                spacing: 32px;
+                // Kategorien
+                VerticalLayout {
+                    width: 220px; spacing: 6px; alignment: start;
+                    for c[i] in root.categories: Rectangle {
+                        height: 46px; border-radius: 23px;
+                        background: i == root.cat-index ? Theme.low2 : (ta.has-hover ? Theme.low : transparent);
+                        Text { x: 22px; text: c; font-size: 18px; color: i == root.cat-index ? Theme.fg : Theme.mid; }
+                        ta := TouchArea { mouse-cursor: pointer; clicked => { root.select-cat(i); } }
+                    }
+                }
+                // Zeilen
+                VerticalLayout {
+                    spacing: 6px; alignment: start; horizontal-stretch: 1;
+                    for r[i] in root.rows: Rectangle {
+                        height: 62px; border-radius: 16px;
+                        background: row-ta.has-hover && r.kind != 3 ? Theme.low : transparent;
+                        row-ta := TouchArea { mouse-cursor: r.kind == 3 ? default : pointer; clicked => { if (r.kind != 3) { root.row-step(i, 0); } } }
+                        HorizontalLayout {
+                            padding-left: 20px; padding-right: 16px; spacing: 12px;
+                            Text { text: r.label; font-size: 18px; color: Theme.fg; vertical-alignment: center; horizontal-stretch: 1; }
+                            // 0 Auswahl, 1 Schalter, 2 Regler, 3 Info
+                            if r.kind == 0: HorizontalLayout {
+                                spacing: 10px; alignment: end;
+                                VerticalLayout { alignment: center; Small { label: "‹"; clicked => { root.row-step(i, -1); } } }
+                                Text { min-width: 200px; text: r.value; font-size: 18px; color: Theme.fg; horizontal-alignment: center; vertical-alignment: center; }
+                                VerticalLayout { alignment: center; Small { label: "›"; clicked => { root.row-step(i, 1); } } }
+                            }
+                            if r.kind == 1: VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 52px; height: 30px; border-radius: 15px;
+                                    background: r.on ? Theme.fg : Theme.track;
+                                    Rectangle {
+                                        x: r.on ? 25px : 3px; width: 24px; height: 24px; border-radius: 12px;
+                                        background: r.on ? Theme.bg : Theme.mid;
+                                        animate x { duration: 150ms; }
+                                    }
+                                }
+                            }
+                            if r.kind == 2: HorizontalLayout {
+                                spacing: 10px; alignment: end;
+                                VerticalLayout { alignment: center; Small { label: "−"; clicked => { root.row-step(i, -1); } } }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        width: 160px; height: 6px; border-radius: 3px; background: Theme.track; clip: true;
+                                        Rectangle { x: 0; width: parent.width * r.fraction; background: Theme.fg; }
+                                    }
+                                }
+                                VerticalLayout { alignment: center; Small { label: "+"; clicked => { root.row-step(i, 1); } } }
+                                Text { min-width: 56px; text: r.value; font-size: 18px; color: Theme.mid; horizontal-alignment: right; vertical-alignment: center; }
+                            }
+                            if r.kind == 3: Text { text: r.value; font-size: 18px; color: Theme.mid; vertical-alignment: center; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

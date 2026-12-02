@@ -1,0 +1,61 @@
+// Theme „Fixpunkt“: eine Schrift (Segoe UI), vier Größen, kühles Fast-Schwarz + zwei Flächentöne.
+// Fokus = weiß gefüllt; einzige Farbe ist die Markenfarbe im Icon des fokussierten Elements.
+export global Theme {
+    out property <color> bg: #0D0E12;
+    out property <color> fg: #F5F6F8;
+    out property <color> mid: #9499A4;
+    out property <color> low: #17191F;
+    out property <color> low2: #22252D;
+    out property <color> track: #30333B;
+    out property <color> ghost: #585D68;
+    out property <length> hero: 64px;
+    out property <length> big: 46px;
+    out property <length> body: 30px;
+    out property <length> small: 24px;
+    out property <length> tight: -0.4px;   // Buchstabenabstand großer Titel
+    out property <duration> quick: 180ms;
+    out property <duration> slide: 380ms;
+    out property <easing> ease: cubic-bezier(0.2, 0.75, 0.15, 1);
+}
+
+// Icon-Nummern (müssen zu den Nummern in app.rs passen)
+export global Icons {
+    out property <[image]> list: [
+        @image-url("icons/pad.svg"),        // 0  Spiele / Controller
+        @image-url("icons/video.svg"),      // 1  YouTube
+        @image-url("icons/globe.svg"),      // 2  Web
+        @image-url("icons/note.svg"),       // 3  Musik
+        @image-url("icons/gear.svg"),       // 4  Einstellungen
+        @image-url("icons/power.svg"),      // 5  Energie / Herunterfahren
+        @image-url("icons/bookmark.svg"),   // 6  Lesezeichen
+        @image-url("icons/search.svg"),     // 7  Suche
+        @image-url("icons/play.svg"),       // 8
+        @image-url("icons/pause.svg"),      // 9
+        @image-url("icons/next.svg"),       // 10
+        @image-url("icons/prev.svg"),       // 11
+        @image-url("icons/lock.svg"),       // 12
+        @image-url("icons/moon.svg"),       // 13
+        @image-url("icons/restart.svg"),    // 14
+        @image-url("icons/exit.svg"),       // 15
+        @image-url("icons/lan.svg"),        // 16
+        @image-url("icons/shift.svg"),      // 17
+        @image-url("icons/backspace.svg"),  // 18
+        @image-url("icons/space.svg"),      // 19
+        @image-url("icons/ps-cross.svg"),   // 20 ✕
+        @image-url("icons/ps-circle.svg"),  // 21 ○
+        @image-url("icons/ps-square.svg"),  // 22 □
+        @image-url("icons/ps-triangle.svg"),// 23 △
+        @image-url("icons/ps-face.svg"),    // 24 Raute ✕○□△
+        @image-url("icons/home.svg"),       // 25 SofaOS
+        @image-url("icons/library.svg"),    // 26 Spiele-Ordner
+        @image-url("icons/steam.svg"),      // 27 Steam / Big Picture
+        @image-url("icons/close.svg"),      // 28 Schließen
+    ];
+}
+
+export component Icon inherits Image {
+    in property <int> icon;
+    source: icon >= 0 ? Icons.list[icon] : Icons.list[0];
+    visible: icon >= 0;
+    image-fit: contain;
+}

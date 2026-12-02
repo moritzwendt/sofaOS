@@ -1,0 +1,135 @@
+import { Theme } from "theme.slint";
+import { Hint, HomeItem, TopBar, Hints, Toast } from "common.slint";
+import { Quick, HomeRail, HomeWheel } from "home.slint";
+import { KbKey, Petal, SearchView } from "keyboard.slint";
+import { Bookmark, SettingRow, PowerItem, BookmarksView, SettingsView, PowerView, LaunchView, GamesView, SwitchView } from "views.slint";
+
+export { Hint, HomeItem, Quick, KbKey, Petal, Bookmark, SettingRow, PowerItem }
+export { DeskWindow } from "desk.slint";
+
+// Die Bühne ist immer 1920 × 1080 logische Pixel (Skalierung setzt main.rs).
+export component AppWindow inherits Window {
+    title: "SofaOS";
+    icon: @image-url("../assets/icon-256.png");
+    no-frame: true;
+    background: #000000;
+    default-font-family: "Segoe UI Variable Display";
+    preferred-width: 1920px;
+    preferred-height: 1080px;
+
+    callback key(string, bool, bool);   // Tastentext, gedrückt, Wiederholung
+
+    // ---- allgemein ----
+    in property <int> view;             // 0 Start, 1 Suche, 2 Lesezeichen, 3 Einstellungen, 4 Energie, 5 App-Start, 6 Spiele, 7 Umschalter
+    in property <string> clock;
+    in property <string> battery;
+    in property <bool> pad-mode;
+    in property <[string]> face;
+    in property <[int]> face-icons;
+    in property <[Hint]> hints;
+    in property <string> toast;
+    in property <bool> toast-shown;
+    // ---- Start ----
+    in property <int> home-style;       // 0 Leiste, 1 Rad
+    in property <[HomeItem]> home-items;
+    in property <int> home-index;
+    in property <bool> home-in-quick;
+    in property <[Quick]> quick;
+    in property <int> quick-index;
+    in property <[HomeItem]> wheel-items;
+    in property <int> wheel-index;
+    in property <angle> wheel-needle;
+    // ---- Suche ----
+    in property <string> search-title;
+    in property <int> kb-style;         // 0 Raster, 1 Rad
+    in property <string> before;
+    in property <string> after;
+    in property <string> ghost;
+    in property <string> placeholder;
+    in property <[string]> suggestions;
+    in property <bool> in-suggestions;
+    in property <int> sugg-index;
+    in property <[KbKey]> keys;
+    in property <int> key-index;
+    in property <[Petal]> groups;
+    in property <int> petal;
+    in property <angle> kb-needle;
+    in property <int> hit: -1;
+    // ---- Lesezeichen ----
+    in property <[string]> folders;
+    in property <int> folder-index;
+    in property <[Bookmark]> bookmarks;
+    in property <int> bm-index;
+    in property <bool> bm-in-tabs;
+    // ---- Einstellungen ----
+    in property <[string]> categories;
+    in property <int> cat-index;
+    in property <[SettingRow]> rows;
+    in property <int> row-index;
+    in property <bool> set-in-rows;
+    // ---- Energie ----
+    in property <[PowerItem]> power-items;
+    in property <int> power-index;
+    in property <bool> holding;
+    in property <bool> hold-item;
+    // ---- Spiele-Ordner ----
+    in property <[HomeItem]> game-items;
+    in property <int> game-index;
+    // ---- Umschalter ----
+    in property <[HomeItem]> switch-items;
+    in property <int> switch-index;
+    // ---- App-Start ----
+    in property <int> launch-icon;
+    in property <string> launch-title;
+    in property <string> launch-sub;
+
+    Rectangle {
+        x: (root.width - 1920px) / 2; y: (root.height - 1080px) / 2; width: 1920px; height: 1080px;
+        background: Theme.bg; clip: true;
+
+        if root.view == 0 && root.home-style == 0: HomeRail {
+            items: root.home-items; index: root.home-index; in-quick: root.home-in-quick;
+            quick: root.quick; quick-index: root.quick-index;
+        }
+        if root.view == 0 && root.home-style == 1: HomeWheel {
+            items: root.wheel-items; index: root.wheel-index; needle: root.wheel-needle;
+        }
+        if root.view == 0: TopBar { title: root.clock; right: root.battery; status-icons: true; }
+
+        if root.view == 1: SearchView {
+            style: root.kb-style; before: root.before; after: root.after; ghost: root.ghost; placeholder: root.placeholder;
+            suggestions: root.suggestions; in-suggestions: root.in-suggestions; sugg-index: root.sugg-index;
+            keys: root.keys; key-index: root.key-index;
+            groups: root.groups; petal: root.petal; needle: root.kb-needle; pad-mode: root.pad-mode; hit: root.hit; face: root.face; face-icons: root.face-icons;
+        }
+        if root.view == 2: BookmarksView {
+            folders: root.folders; folder-index: root.folder-index; items: root.bookmarks;
+            index: root.bm-index; in-tabs: root.bm-in-tabs;
+        }
+        if root.view == 3: SettingsView {
+            categories: root.categories; cat-index: root.cat-index; rows: root.rows;
+            row-index: root.row-index; in-rows: root.set-in-rows;
+        }
+        if root.view == 4: PowerView {
+            items: root.power-items; index: root.power-index; holding: root.holding; hold-item: root.hold-item;
+        }
+        if root.view == 5: LaunchView { icon: root.launch-icon; title: root.launch-title; sub: root.launch-sub; }
+        if root.view == 6: GamesView { items: root.game-items; index: root.game-index; }
+        if root.view == 7: SwitchView { items: root.switch-items; index: root.switch-index; }
+        if root.view == 6: TopBar { title: "Spiele"; right: root.clock; }
+        if root.view == 7: TopBar { title: root.clock; right: root.battery; status-icons: true; }
+
+        if root.view >= 1 && root.view <= 4: TopBar {
+            title: root.view == 1 ? root.search-title : root.view == 2 ? "Lesezeichen" : root.view == 3 ? "Einstellungen" : "Energie";
+            right: root.clock;
+        }
+        if root.view != 5: Hints { hints: root.hints; }
+        Toast { text: root.toast; shown: root.toast-shown; }
+    }
+
+    fs := FocusScope {
+        key-pressed(e) => { root.key(e.text, true, e.repeat); accept }
+        key-released(e) => { root.key(e.text, false, false); accept }
+    }
+    init => { fs.focus(); }
+}

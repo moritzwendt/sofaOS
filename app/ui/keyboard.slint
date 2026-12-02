@@ -1,0 +1,187 @@
+import { Theme, Icon } from "theme.slint";
+import { Pill } from "common.slint";
+
+export struct KbKey { label: string, icon: int, col: int, row: int, span: int, active: bool }
+export struct Petal { t: string, r: string, b: string, l: string }
+
+// Eingabefeld: Text vor dem Cursor, Cursor, Text danach, graue Vervollständigung
+component Field inherits Rectangle {
+    in property <string> before;
+    in property <string> after;
+    in property <string> ghost;
+    in property <string> placeholder;
+    height: 124px; border-radius: 28px; background: Theme.low; clip: true;
+    HorizontalLayout {
+        padding-left: 44px; padding-right: 44px; alignment: start;
+        Text { text: root.before; color: Theme.fg; font-size: Theme.hero; vertical-alignment: center; }
+        VerticalLayout {
+            alignment: center; padding-left: 3px; padding-right: 3px;
+            Rectangle { width: 4px; height: 70px; border-radius: 2px; background: Theme.fg; }
+        }
+        Text { text: root.after; color: Theme.fg; font-size: Theme.hero; vertical-alignment: center; }
+        Text { text: root.ghost; color: Theme.ghost; font-size: Theme.hero; vertical-alignment: center; }
+        if root.before == "" && root.after == "": Text {
+            text: root.placeholder; color: Theme.ghost; font-size: Theme.hero; vertical-alignment: center;
+        }
+    }
+}
+
+// Raster-Tastatur (Standard): alphabetisch, ohne Tastenkappen, Fokus = weiße Fläche
+component GridKeyboard inherits Rectangle {
+    in property <[KbKey]> keys;
+    in property <int> index;
+    in property <bool> active;
+    for k[i] in root.keys: Rectangle {
+        property <bool> foc: root.active && i == root.index;
+        property <bool> fnkey: k.icon >= 0 || k.label.character-count > 1;
+        x: k.col * 120px; y: k.row * 112px; width: k.span * 120px - 8px; height: 104px;
+        border-radius: 24px;
+        background: foc ? Theme.fg : k.active ? Theme.low2 : fnkey ? Theme.low : transparent;
+        transform-scale: foc ? 1.08 : 1.0;
+        animate background { duration: 150ms; }
+        animate transform-scale { duration: 150ms; easing: Theme.ease; }
+        Text {
+            visible: k.icon < 0;
+            text: k.label;
+            font-size: fnkey ? Theme.body : Theme.big;
+            color: foc ? Theme.bg : fnkey && !k.active ? Theme.mid : Theme.fg;
+        }
+        Icon { icon: k.icon; width: 40px; height: 40px; colorize: foc ? Theme.bg : k.active ? Theme.fg : Theme.mid; }
+    }
+}
+
+// Rad-Tastatur (Option aus Entwurf C): Stick wählt Gruppe, A/B/X/Y den Buchstaben
+component RadialKeyboard inherits Rectangle {
+    in property <[Petal]> groups;
+    in property <int> petal;
+    in property <angle> needle;
+    in property <bool> pad-mode;
+    in property <[string]> face;
+    in property <[int]> face-icons;
+    in property <int> hit: -1;
+    in property <bool> dimmed;
+    property <length> cx: 600px;
+    property <length> cy: 560px;
+    opacity: dimmed ? 0.35 : 1;
+    animate opacity { duration: 200ms; }
+
+    property <angle> n: root.needle;
+    animate n { duration: 280ms; easing: Theme.ease; }
+    Path {
+        x: root.cx - 196px; y: root.cy - 196px; width: 392px; height: 392px;
+        viewbox-width: 392; viewbox-height: 392;
+        stroke: Theme.fg; stroke-width: 8px; fill: transparent;
+        MoveTo { x: 196 + 188 * Math.sin(root.n - 18deg); y: 196 - 188 * Math.cos(root.n - 18deg); }
+        ArcTo { x: 196 + 188 * Math.sin(root.n + 18deg); y: 196 - 188 * Math.cos(root.n + 18deg); radius-x: 188; radius-y: 188; sweep: true; }
+    }
+    Rectangle {
+        x: root.cx - 188px; y: root.cy - 188px; width: 376px; height: 376px;
+        border-radius: 188px; border-width: 4px; border-color: Theme.low2;
+    }
+    for g[i] in root.groups: Rectangle {
+        property <bool> sel: i == root.petal;
+        x: root.cx + 300px * Math.sin(i * 45deg) - 75px;
+        y: root.cy - 300px * Math.cos(i * 45deg) - 75px;
+        width: 150px; height: 150px; border-radius: 75px;
+        background: sel ? Theme.fg : Theme.low;
+        transform-scale: sel ? 1.1 : 1.0;
+        animate background { duration: 150ms; }
+        animate transform-scale { duration: 150ms; easing: Theme.ease; }
+        // Buchstaben in Rautenform: oben, rechts, unten, links
+        for pos[j] in [{x: 55px, y: 12px}, {x: 98px, y: 55px}, {x: 55px, y: 98px}, {x: 12px, y: 55px}]: Text {
+            x: pos.x; y: pos.y; width: 40px; height: 40px;
+            text: [g.t, g.r, g.b, g.l][j];
+            font-size: Theme.body; horizontal-alignment: center; vertical-alignment: center;
+            color: sel ? Theme.bg : Theme.mid;
+        }
+    }
+    // Mitte: die vier Buchstaben der Gruppe genau dort, wo ihre Taste auf dem Controller sitzt
+    for pos[j] in [{x: 108px, y: 0px}, {x: 216px, y: 108px}, {x: 108px, y: 216px}, {x: 0px, y: 108px}]: Rectangle {
+        x: root.cx - 160px + pos.x; y: root.cy - 160px + pos.y; width: 104px; height: 104px;
+        border-radius: 52px;
+        background: root.hit == j ? Theme.fg : Theme.low2;
+        animate background { duration: 120ms; }
+        Text {
+            property <Petal> g: root.groups[root.petal];
+            text: [g.t, g.r, g.b, g.l][j];
+            font-size: Theme.big; font-weight: 600;
+            color: root.hit == j ? Theme.bg : Theme.fg;
+        }
+        Rectangle {
+            visible: root.face[j] != "" || root.face-icons[j] >= 0;
+            x: parent.width - 32px; y: parent.height - 32px; width: 38px; height: 38px; border-radius: 19px;
+            background: Theme.bg;
+            Text {
+                visible: root.face-icons[j] < 0;
+                text: root.face[j];
+                font-size: 20px; font-weight: 600; color: Theme.mid;
+            }
+            Icon { icon: root.face-icons[j]; width: 20px; height: 20px; colorize: Theme.mid; }
+        }
+    }
+}
+
+export component SearchView inherits Rectangle {
+    in property <int> style;                 // 0 Raster, 1 Rad
+    in property <string> before;
+    in property <string> after;
+    in property <string> ghost;
+    in property <string> placeholder;
+    in property <[string]> suggestions;
+    in property <bool> in-suggestions;       // Raster: Vorschlagszeile fokussiert / Rad: Auswahlliste
+    in property <int> sugg-index;
+    in property <[KbKey]> keys;
+    in property <int> key-index;
+    in property <[Petal]> groups;
+    in property <int> petal;
+    in property <angle> needle;
+    in property <bool> pad-mode;
+    in property <[string]> face;
+    in property <[int]> face-icons;
+    in property <int> hit;
+
+    if root.style == 0: Rectangle {
+        Field {
+            x: 364px; y: 180px; width: 1192px;
+            before: root.before; after: root.after; ghost: root.ghost; placeholder: root.placeholder;
+        }
+        HorizontalLayout {
+            x: 364px; y: 328px; width: 1192px; height: 80px; spacing: 16px; alignment: start;
+            for s[i] in root.suggestions: Pill { label: s; focused: root.in-suggestions && i == root.sugg-index; }
+        }
+        GridKeyboard {
+            x: 364px; y: 444px; width: 1200px; height: 440px;
+            keys: root.keys; index: root.key-index; active: !root.in-suggestions;
+        }
+    }
+    if root.style == 1: Rectangle {
+        RadialKeyboard {
+            groups: root.groups; petal: root.petal; needle: root.needle; pad-mode: root.pad-mode; face: root.face; face-icons: root.face-icons;
+            hit: root.hit; dimmed: root.in-suggestions;
+        }
+        Field {
+            x: 1060px; y: 200px; width: 764px;
+            before: root.before; after: root.after; ghost: ""; placeholder: root.placeholder;
+        }
+        VerticalLayout {
+            x: 1060px; y: 348px; width: 764px; spacing: 8px; alignment: start;
+            for s[i] in root.suggestions: Rectangle {
+                property <bool> foc: root.in-suggestions && i == root.sugg-index;
+                height: 84px; border-radius: 42px;
+                background: foc ? Theme.fg : i == 0 ? Theme.low : transparent;
+                animate background { duration: 150ms; }
+                HorizontalLayout {
+                    padding-left: 34px; padding-right: 34px; spacing: 20px; alignment: start;
+                    if i == 0: VerticalLayout {
+                        alignment: center;
+                        Icon { icon: 7; width: 34px; height: 34px; colorize: foc ? Theme.bg : Theme.fg; }
+                    }
+                    Text {
+                        text: s; font-size: Theme.body; vertical-alignment: center; overflow: elide;
+                        color: foc ? Theme.bg : i == 0 ? Theme.fg : Theme.mid;
+                    }
+                }
+            }
+        }
+    }
+}

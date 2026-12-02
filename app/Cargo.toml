@@ -1,0 +1,52 @@
+[package]
+name = "sofaos"
+version = "0.1.0"
+edition = "2024"
+description = "SofaOS: Vollbild-Oberfläche für den Windows-PC am Fernseher, bedienbar mit dem Controller"
+
+[[bin]]
+name = "SofaOS"
+path = "src/main.rs"
+
+[dependencies]
+# Schlank: nur winit-Backend + GPU-Renderer (femtovg), keine Accessibility/Tray-Threads.
+slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+# Steam-Cover (JPG/PNG) laden und verkleinern – gleiche Version, die Slint ohnehin mitbringt
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+windows = { version = "0.101.0", features = [
+    "Win32_Foundation",
+    "Win32_Devices_Display",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_Input_XboxController",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_System_Shutdown",
+    "Win32_System_Power",
+    "Win32_System_Registry",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_System_Com",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Console",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+    "Win32_System_SystemInformation",
+    "Win32_Security",
+    "Win32_Devices_HumanInterfaceDevice",
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_System_IO",
+] }
+
+[build-dependencies]
+slint-build = "1.19.1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

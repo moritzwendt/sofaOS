@@ -1,0 +1,8 @@
+# Build-Ausgaben (auch app\.gitignore)
+app/target/
+
+# erzeugte Vorschaubilder
+vorschau/
+
+*.log
+*.bmp

@@ -1,0 +1,221 @@
+import { Theme, Icon } from "theme.slint";
+import { Dot, Tile, Pill, Caption, HomeItem } from "common.slint";
+import { Fade } from "home.slint";
+
+export struct Bookmark { name: string, mono: string }
+export struct SettingRow { label: string, kind: int, value: string, on: bool, fraction: float, at-start: bool, at-end: bool }
+export struct PowerItem { title: string, sub: string, icon: int }
+
+// ---------- Lesezeichen: Ordner als Reiter, Seiten als Kacheln ----------
+export component BookmarksView inherits Rectangle {
+    in property <[string]> folders;
+    in property <int> folder-index;
+    in property <[Bookmark]> items;
+    in property <int> index;
+    in property <bool> in-tabs;
+    property <int> cols: 4;
+    property <int> cur-row: Math.floor(root.index / root.cols);
+    property <int> top-row: max(0, root.cur-row - 1);
+
+    HorizontalLayout {
+        x: (1920px - self.width) / 2; y: 176px; width: self.preferred-width; height: 64px; spacing: 12px;
+        for f[i] in root.folders: Rectangle {
+            property <bool> foc: root.in-tabs && i == root.folder-index;
+            width: t.preferred-width + 56px; border-radius: 32px;
+            background: foc ? Theme.fg : i == root.folder-index ? Theme.low : transparent;
+            animate background { duration: Theme.quick; }
+            t := Text { text: f; font-size: Theme.small; font-weight: 600; color: foc ? Theme.bg : i == root.folder-index ? Theme.fg : Theme.mid; }
+        }
+    }
+    Rectangle {
+        x: 0; y: 300px; width: 1920px; height: 650px; clip: true;
+        Rectangle {
+            x: (1920px - (root.cols * 296px - 56px)) / 2; width: root.cols * 296px; height: 2000px;
+            y: 40px - root.top-row * 262px;
+            animate y { duration: Theme.slide; easing: Theme.ease; }
+            for b[i] in root.items: Rectangle {
+                property <bool> foc: !root.in-tabs && i == root.index;
+                property <int> line: Math.floor(i / root.cols);
+                x: Math.mod(i, root.cols) * 296px; y: line * 262px;
+                width: 240px; height: 230px;
+                // angeschnittene Reihe unten blasser: signalisiert „mehr“ (ohne Verlaufs-Fläche)
+                opacity: line - root.top-row >= 2 ? 0.3 : 1;
+                animate opacity { duration: Theme.slide; }
+                Rectangle {
+                    x: 40px; y: 0; width: 160px; height: 160px; border-radius: 42px;
+                    background: foc ? Theme.fg : Theme.low;
+                    transform-scale: foc ? 1.1 : 1.0;
+                    animate background { duration: Theme.quick; }
+                    animate transform-scale { duration: Theme.quick; easing: Theme.ease; }
+                    Text { text: b.mono; font-size: b.mono.character-count > 2 ? Theme.body : Theme.big; font-weight: 600; color: foc ? Theme.bg : Theme.fg; }
+                }
+                Text {
+                    x: 0; y: 180px; width: 240px; text: b.name; font-size: Theme.small; overflow: elide;
+                    horizontal-alignment: center; color: foc ? Theme.fg : Theme.mid;
+                }
+            }
+        }
+    }
+}
+
+// ---------- Einstellungen: Kategorien links, Zeilen mit Name + Wert rechts ----------
+export component SettingsView inherits Rectangle {
+    in property <[string]> categories;
+    in property <int> cat-index;
+    in property <[SettingRow]> rows;
+    in property <int> row-index;
+    in property <bool> in-rows;
+
+    VerticalLayout {
+        x: 96px; y: 190px; width: 420px; spacing: 8px; alignment: start;
+        for c[i] in root.categories: Rectangle {
+            property <bool> foc: !root.in-rows && i == root.cat-index;
+            height: 76px; border-radius: 38px;
+            background: foc ? Theme.fg : i == root.cat-index ? Theme.low : transparent;
+            animate background { duration: Theme.quick; }
+            Text { x: 32px; text: c; font-size: Theme.body; color: foc ? Theme.bg : i == root.cat-index ? Theme.fg : Theme.mid; }
+        }
+    }
+    VerticalLayout {
+        x: 600px; y: 190px; width: 1224px; spacing: 8px; alignment: start;
+        for r[i] in root.rows: Rectangle {
+            property <bool> foc: root.in-rows && i == root.row-index;
+            property <color> ink: foc ? Theme.bg : Theme.fg;
+            property <color> soft: foc ? Theme.bg : Theme.mid;
+            height: 92px; border-radius: 28px;
+            background: foc ? Theme.fg : transparent;
+            animate background { duration: Theme.quick; }
+            Text { x: 40px; text: r.label; font-size: Theme.body; color: ink; }
+            // 0 = Auswahl (‹ Wert ›), 1 = Schalter, 2 = Regler, 3 = Info
+            if r.kind == 0: HorizontalLayout {
+                x: parent.width - 40px - self.width; width: self.preferred-width; spacing: 20px;
+                Text { text: "‹"; font-size: Theme.body; vertical-alignment: center; color: soft; opacity: foc ? (r.at-start ? 0.25 : 1) : 0; }
+                Text { min-width: 300px; text: r.value; font-size: Theme.body; horizontal-alignment: center; vertical-alignment: center; color: soft; }
+                Text { text: "›"; font-size: Theme.body; vertical-alignment: center; color: soft; opacity: foc ? (r.at-end ? 0.25 : 1) : 0; }
+            }
+            if r.kind == 1: Rectangle {
+                x: parent.width - 40px - 84px; width: 84px; height: 48px; border-radius: 24px;
+                background: r.on ? (foc ? Theme.bg : Theme.fg) : (foc ? #00000024 : Theme.track);
+                Rectangle {
+                    x: r.on ? 42px : 6px; width: 36px; height: 36px; border-radius: 18px;
+                    background: r.on ? (foc ? Theme.fg : Theme.bg) : Theme.mid;
+                    animate x { duration: Theme.quick; easing: Theme.ease; }
+                }
+            }
+            if r.kind == 2: Rectangle {
+                x: parent.width - 40px - 390px; width: 390px;
+                Rectangle {
+                    x: 0; width: 280px; height: 6px; border-radius: 3px; background: foc ? #00000024 : Theme.track; clip: true;
+                    Rectangle { x: 0; width: parent.width * r.fraction; background: ink; animate width { duration: 120ms; } }
+                }
+                Text { x: parent.width - self.width; text: r.value; font-size: Theme.body; color: soft; }
+            }
+            if r.kind == 3: Text { x: parent.width - 40px - self.width; text: r.value; font-size: Theme.body; color: soft; }
+        }
+    }
+}
+
+// ---------- Energie: gleiche Form wie der Startbildschirm ----------
+export component PowerView inherits Rectangle {
+    in property <[PowerItem]> items;
+    in property <int> index;
+    in property <bool> holding;
+    in property <bool> hold-item;
+    property <float> progress: root.holding ? 1 : 0;
+    animate progress { duration: root.holding ? 1200ms : 150ms; easing: linear; }
+
+    Rectangle {
+        x: 960px - (root.index * 236px + 84px); y: 330px; width: root.items.length * 236px; height: 168px;
+        animate x { duration: Theme.slide; easing: Theme.ease; }
+        for p[i] in root.items: Tile {
+            x: i * 236px; y: 0; icon: p.icon; current: i == root.index; focused: i == root.index;
+            opacity: Fade.by(abs(i - root.index));
+            animate opacity { duration: Theme.slide; easing: Theme.ease; }
+        }
+    }
+    Caption {
+        y: 588px;
+        title: root.index < root.items.length ? root.items[root.index].title : "";
+        sub: root.index < root.items.length ? root.items[root.index].sub : "";
+    }
+    Rectangle {
+        x: 840px; y: 722px; width: 240px; height: 6px; border-radius: 3px; background: Theme.low2; clip: true;
+        opacity: root.hold-item ? 1 : 0;
+        Rectangle { x: 0; width: parent.width * root.progress; background: Theme.fg; }
+    }
+}
+
+// ---------- Spiele-Ordner: Cover hochkant, Fokus fest in der Mitte ----------
+export component GamesView inherits Rectangle {
+    in property <[HomeItem]> items;
+    in property <int> index;
+    property <length> cw: 250px;
+    property <length> ch: 375px;
+    property <length> pitch: 292px;
+
+    if root.items.length == 0: Text {
+        x: 0; y: 470px; width: 1920px; text: "Keine installierten Steam-Spiele gefunden";
+        font-size: Theme.body; color: Theme.mid; horizontal-alignment: center;
+    }
+    Rectangle {
+        x: 960px - (root.index * root.pitch + root.cw / 2);
+        y: 214px; width: root.items.length * root.pitch; height: root.ch;
+        animate x { duration: Theme.slide; easing: Theme.ease; }
+        for g[i] in root.items: Tile {
+            x: i * root.pitch; y: 0; w: root.cw; h: root.ch; zoom: 1.07;
+            label: g.title; icon: -1; cover: g.cover; has-cover: g.has-cover; running: g.running;
+            focused: i == root.index;
+            opacity: Fade.by(abs(i - root.index));
+            animate opacity { duration: Theme.slide; easing: Theme.ease; }
+        }
+    }
+    Caption {
+        y: 660px;
+        title: root.index < root.items.length ? root.items[root.index].title : "";
+        sub: root.index < root.items.length ? root.items[root.index].sub : "";
+    }
+}
+
+// ---------- Umschalter (PS-Taste): geöffnete Apps nebeneinander, fest in der Mitte ----------
+export component SwitchView inherits Rectangle {
+    in property <[HomeItem]> items;
+    in property <int> index;
+    property <length> pitch: 248px;
+    property <length> size: 176px;
+
+    Rectangle {
+        x: (1920px - (root.items.length * root.pitch - (root.pitch - root.size))) / 2;
+        y: 330px; width: root.items.length * root.pitch; height: root.size;
+        for it[i] in root.items: Tile {
+            x: i * root.pitch; y: 0; w: root.size; h: root.size; icon-size: 64px;
+            icon: it.has-cover ? -1 : it.icon; label: it.title; cover: it.cover; has-cover: it.has-cover;
+            tint: it.tint; running: it.running;
+            current: i == root.index; focused: i == root.index;
+        }
+    }
+    Caption {
+        y: 588px;
+        title: root.index < root.items.length ? root.items[root.index].title : "";
+        sub: root.index < root.items.length ? root.items[root.index].sub : "";
+    }
+}
+
+// ---------- Übergang beim App-Start ----------
+export component LaunchView inherits Rectangle {
+    in property <int> icon;
+    in property <string> title;
+    in property <string> sub;
+    property <float> p: 0;
+    animate p { duration: 1400ms; easing: Theme.ease; }
+    init => { p = 1; }
+    Rectangle {
+        x: 960px - 84px; y: 280px; width: 168px; height: 168px; border-radius: 44px; background: Theme.fg;
+        Icon { icon: root.icon; width: 60px; height: 60px; colorize: Theme.bg; }
+    }
+    Text { x: 0; y: 488px; width: 1920px; text: root.title; font-size: Theme.big; font-weight: 600; letter-spacing: Theme.tight; color: Theme.fg; horizontal-alignment: center; }
+    Text { x: 0; y: 554px; width: 1920px; text: root.sub; font-size: Theme.body; color: Theme.mid; horizontal-alignment: center; }
+    Rectangle {
+        x: 840px; y: 640px; width: 240px; height: 6px; border-radius: 3px; background: Theme.low2; clip: true;
+        Rectangle { x: 0; width: parent.width * root.p; background: Theme.fg; }
+    }
+}
