@@ -1,0 +1,55 @@
+﻿import { Theme, Icon } from "theme.slint";
+import { NowPlaying, Weather, NowCard } from "common.slint";
+
+// Ruhebild (rest.rs): nach einer Weile ohne Eingabe – große Uhr, Datum, Wetter und was gerade läuft, im Design.
+// Ruhig: nichts bewegt sich außer der Uhr; jede Minute wandert alles ein kleines Stück (`shift`), damit sich am
+// Fernseher nichts einbrennt. Jede Taste beendet es (die Taste tut sonst nichts).
+export component RestScreen inherits Rectangle {
+    in property <string> clock;
+    in property <string> date;
+    in property <Weather> weather;
+    in property <NowPlaying> now;
+    in property <string> note;              // Ausschalt-Timer („Aus in 28 min“)
+    in property <int> shift;
+    property <float> a: 0;
+    animate a { duration: 1200ms; easing: Theme.ease; }
+    init => { root.a = 1; }
+    opacity: root.a;
+    x: 0; y: 0; width: 1920px; height: 1080px;
+    background: Theme.bg;
+    // Hintergrund des Designs, gedämpft
+    if Theme.has-backdrop: Image { x: 0; y: 0; width: 1920px; height: 1080px; source: Theme.backdrop; image-fit: fill; opacity: 0.38; }
+
+    // Wanderung: kleine Schritte auf einer Lissajous-Bahn, weich überblendet
+    property <length> dx: 72px * Math.sin(root.shift * 97deg);
+    property <length> dy: 40px * Math.cos(root.shift * 61deg);
+    animate dx, dy { duration: 3s; easing: Theme.ease; }
+
+    Text {
+        x: root.dx; y: 190px + root.dy; width: 1920px;
+        text: root.clock; color: Theme.fg; font-size: Theme.hero * 3; font-weight: 300; letter-spacing: -3px;
+        horizontal-alignment: center;
+    }
+    Text {
+        x: root.dx; y: 452px + root.dy; width: 1920px;
+        text: root.date; color: Theme.mid; font-size: Theme.body;
+        horizontal-alignment: center;
+    }
+    if root.weather.shown: HorizontalLayout {
+        x: (1920px - self.width) / 2 + root.dx; y: 528px + root.dy; width: self.preferred-width; height: 64px;
+        spacing: 18px;
+        VerticalLayout { alignment: center; Icon { icon: root.weather.icon; width: 50px; height: 50px; ink: Theme.fg; } }
+        Text { text: root.weather.temp; color: Theme.fg; font-size: Theme.big; font-weight: Theme.strong; vertical-alignment: center; }
+        Text { text: root.weather.text + "  ·  " + root.weather.range; color: Theme.mid; font-size: Theme.small; vertical-alignment: center; }
+    }
+    if root.now.shown: NowCard {
+        x: (1920px - self.width) / 2 + root.dx; y: 716px + root.dy;
+        now: root.now; art: 112px; max-text: 820px;
+    }
+    if root.note != "": HorizontalLayout {
+        x: (1920px - self.width) / 2 + root.dx; y: 900px + root.dy; width: self.preferred-width; height: 40px;
+        spacing: 12px;
+        VerticalLayout { alignment: center; Icon { icon: 32; width: 28px; height: 28px; ink: Theme.mid; } }
+        Text { text: root.note; color: Theme.mid; font-size: Theme.small; vertical-alignment: center; }
+    }
+}

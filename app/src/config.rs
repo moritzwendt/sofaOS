@@ -33,6 +33,22 @@ pub struct Config {
     pub tv_name: String,
     /// Controller-Maus in Apps: 0 langsam, 1 mittel, 2 schnell
     pub mouse_speed: i32,
+    /// Design: Nummer in Looks.all (ui/theme.slint), 0 = „Schlicht“
+    pub look: i32,
+    /// Animationen: 0 = voll (Grafikkarte, OpenGL), 1 = sparsam (Software-Renderer, weniger Arbeitsspeicher)
+    pub anim: i32,
+    /// Bedienungstöne: 0 aus, 1 leise, 2 mittel, 3 laut (Klang je Design: synth.rs)
+    pub ui_sounds: i32,
+    /// Startanimation beim Start von SofaOS (je Design eigene: ui/intro.slint)
+    pub intro: bool,
+    /// Ruhebild nach so langer Ruhe am Fernseher: Index in REST (0 = aus)
+    pub rest: i32,
+    /// Schreibtisch-Tafel im gewählten Design (sonst schlicht schwarz)
+    pub desk_look: bool,
+    /// Ort für das Wetter (leer = kein Wetter, es wird nichts abgefragt)
+    pub weather_place: String,
+    /// Ausschalt-Timer: Zeitpunkt (Unix-Sekunden), 0 = aus – überlebt einen Neustart von SofaOS
+    pub off_at: i64,
     pub recent_searches: Vec<String>,
     pub recent_web: Vec<String>,
 }
@@ -55,11 +71,25 @@ impl Default for Config {
             return_after_steam: true,
             tv_name: String::new(),
             mouse_speed: 1,
+            look: 0,
+            anim: 0,
+            ui_sounds: 2,
+            intro: true,
+            rest: 2,
+            desk_look: false,
+            weather_place: String::new(),
+            off_at: 0,
             recent_searches: vec![],
             recent_web: vec![],
         }
     }
 }
+
+/// Ruhebild nach … Minuten (0 = aus)
+pub const REST: [(u64, &str); 5] = [(0, "aus"), (2, "nach 2 min"), (5, "nach 5 min"), (10, "nach 10 min"), (20, "nach 20 min")];
+
+/// Ausschalt-Timer: Schritte (Minuten), die ✕ im Energie-Menü durchläuft
+pub const OFF_STEPS: [i64; 6] = [15, 30, 45, 60, 90, 120];
 
 fn file() -> PathBuf {
     data_dir().join("settings.json")

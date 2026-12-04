@@ -324,18 +324,54 @@ pub fn set_mode(tv: &Target, w: u32, h: u32, hz: u32) -> bool {
     }
 }
 
+/// Passt die Sicherung noch zu den angeschlossenen Bildschirmen? Fehlt einer (Fernseher ausgeschaltet) oder hat der
+/// Grafiktreiber neu gestartet (dann ändert sich die Adapter-Kennung), lehnt Windows sie ab (Code 87) – dann gar nicht
+/// erst versuchen, sondern gleich die Windows-Datenbank nehmen.
+fn saved_present(saved: &Saved) -> bool {
+    let now = targets();
+    !saved.paths.is_empty()
+        && saved.paths.iter().all(|p| now.iter().any(|t| same(t.adapter, p.targetInfo.adapterId) && t.id == p.targetInfo.id))
+}
+
+/// Warten, bis Windows mit dem Umbau der Bildschirme fertig ist (nach einem Wiederherstellen, einem Neustart des
+/// Grafiktreibers, beim Einschalten des Fernsehers): zwei Abfragen kurz hintereinander müssen dasselbe ergeben.
+/// `true` = stabil, `false` = nach `max` immer noch unruhig oder gar keine Antwort.
+pub fn settle(max: Duration) -> bool {
+    let key = || -> Vec<(String, i32, u32, u32, i32, i32, u32, u32)> {
+        screens().into_iter().map(|s| (s.name, s.adapter.HighPart, s.adapter.LowPart, s.id, s.x, s.y, s.w, s.h)).collect()
+    };
+    let start = std::time::Instant::now();
+    let mut last = key();
+    loop {
+        thread::sleep(Duration::from_millis(400));
+        let now = key();
+        if !now.is_empty() && now == last {
+            return true;
+        }
+        if start.elapsed() >= max {
+            log::line(&format!("Bildschirme nach {} s noch nicht stabil ({} aktiv)", max.as_secs(), now.len()));
+            return false;
+        }
+        last = now;
+    }
+}
+
 /// Gesicherte Konfiguration zurückspielen – mit Rückfallstufen. Jeder Schritt wird protokolliert.
 pub fn restore(saved: &Saved) -> bool {
     let attempts: [(&str, SET_DISPLAY_CONFIG_FLAGS); 2] = [
         ("Sicherung (gespeichert)", SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES | SDC_SAVE_TO_DATABASE),
         ("Sicherung", SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES),
     ];
-    for (what, flags) in attempts {
-        let r = unsafe { SetDisplayConfig(Some(&saved.paths), Some(&saved.modes), flags) };
-        log::line(&format!("Wiederherstellen per {what}: Code {r}"));
-        if r == 0 {
-            return true;
+    if saved_present(saved) {
+        for (what, flags) in attempts {
+            let r = unsafe { SetDisplayConfig(Some(&saved.paths), Some(&saved.modes), flags) };
+            log::line(&format!("Wiederherstellen per {what}: Code {r}"));
+            if r == 0 {
+                return true;
+            }
         }
+    } else {
+        log::line("Sicherung passt nicht mehr (Bildschirm fehlt oder Grafiktreiber neu gestartet)");
     }
     let r = unsafe { SetDisplayConfig(None, None, SDC_APPLY | SDC_USE_DATABASE_CURRENT) };
     log::line(&format!("Wiederherstellen per Windows-Datenbank: Code {r}"));

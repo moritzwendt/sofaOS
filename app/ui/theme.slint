@@ -1,26 +1,231 @@
-// Theme „Fixpunkt“: eine Schrift (Segoe UI), vier Größen, kühles Fast-Schwarz + zwei Flächentöne.
-// Fokus = weiß gefüllt; einzige Farbe ist die Markenfarbe im Icon des fokussierten Elements.
-export global Theme {
-    out property <color> bg: #0D0E12;
-    out property <color> fg: #F5F6F8;
-    out property <color> mid: #9499A4;
-    out property <color> low: #17191F;
-    out property <color> low2: #22252D;
-    out property <color> track: #30333B;
-    out property <color> ghost: #585D68;
-    out property <length> hero: 64px;
-    out property <length> big: 46px;
-    out property <length> body: 30px;
-    out property <length> small: 24px;
-    out property <length> tight: -0.4px;   // Buchstabenabstand großer Titel
-    out property <duration> quick: 180ms;
-    out property <duration> slide: 380ms;
-    out property <easing> ease: cubic-bezier(0.2, 0.75, 0.15, 1);
+// Designs: Ein Design darf Hintergrund, Farben, Materialien (Glas, Glanz, Leuchten), das Innere der Icons und die
+// Schrift (Art, Farben, Größen, Gewicht) ändern – nie Layout, Größen oder Rundungen der Flächen.
+// Die Liste steht hier (Looks.all); Rust wählt per Theme.look und erzeugt Hintergrundbilder (design.rs, backdrop.rs).
+// Neues Design: Eintrag in Looks.all anhängen (Reihenfolge = Nummer in settings.json, nie umsortieren).
+
+export struct Look {
+    name: string,           // Anzeige im Design-Menü
+    sub: string,
+    // Hintergrund
+    bg: color,              // Grundfarbe (ohne bzw. unter dem Bild)
+    backdrop: int,          // erzeugtes Hintergrundbild: 0 keins, 1 Aero-Himmel, 2 Orient-Sternmuster (backdrop.rs)
+    // Schrift
+    font: string,
+    strong: int,            // Gewicht für Titel und Hervorgehobenes
+    hero: length,
+    big: length,
+    body: length,
+    small: length,
+    fg: color,
+    mid: color,
+    ghost: color,
+    // Materialien
+    low: color,             // Fläche (ruhend)
+    low2: color,            // Fläche (gewählt, aber nicht fokussiert)
+    track: color,           // Spur von Reglern/Schaltern
+    edge: color,            // Kante von Flächen (Glas); durchsichtig = keine
+    focus: brush,           // Fläche des fokussierten Elements
+    focus-solid: color,     // dieselbe Farbe als Vollton (Schalter-Knopf)
+    on-focus: color,        // Schrift und Icons auf der Fokus-Fläche
+    accent: color,          // Farbe von Zielen ohne Markenfarbe
+    brand-fill: bool,       // Markenfarbe füllt die fokussierte Kachel
+    brand-ink: bool,        // Markenfarbe färbt das Icon der fokussierten Kachel (ohne beides: on-focus)
+    gloss: bool,            // Glanzlicht auf Flächen
+    glow: color,            // Leuchten um den Fokus; durchsichtig = keins
+    icons: int,             // Icon-Satz: 0 Linie (einfarbig), 1 Aero (Glas und Logos, nicht eingefärbt), 2 Orient (fein)
+    motion: int,            // Bewegung: 0 ruhig und präzise (kurz, ohne Nachfedern), 1 verspielt (federt, Blase platzt),
+                            // 2 fließend (langsam, ohne Überschwingen, Sternblende)
+    ambient: int,           // Leben im Hintergrund (nur bei „Animationen: voll“): 0 nichts, 1 aufsteigende Seifenblasen,
+                            // 2 Licht wandert über die Goldlinien des Musters
+    sound: int,             // Bedienungstöne (synth.rs): 0 Schlicht (weiche Sinus-Töne), 1 Aero (Tropfen, Glas, Blasen),
+                            // 2 Orient (Saiten in Hijaz, Zimbeln, Rahmentrommel)
+    intro: int,             // Startanimation (intro.slint): 0 Lichtfunken, Ring, Blende · 1 Glas-Kugeln, Seifenblase platzt
+                            // · 2 goldener Stern zeichnet sich, Licht enthüllt das Muster
 }
 
-// Icon-Nummern (müssen zu den Nummern in app.rs passen)
+export global Looks {
+    out property <[Look]> all: [
+        {
+            name: "Schlicht", sub: "Dunkel und ruhig",
+            bg: #0D0E12, backdrop: 0,
+            font: "Segoe UI Variable Display", strong: 600, hero: 64px, big: 46px, body: 30px, small: 24px,
+            fg: #F5F6F8, mid: #9499A4, ghost: #585D68,
+            low: #17191F, low2: #22252D, track: #30333B, edge: transparent,
+            focus: #F5F6F8, focus-solid: #F5F6F8, on-focus: #0D0E12, accent: #0D0E12,
+            brand-fill: false, brand-ink: true, gloss: false, glow: transparent, icons: 0, motion: 0, ambient: 0,
+            sound: 0, intro: 0,
+        },
+        {
+            name: "Frutiger Aero", sub: "Himmel, Wiese, Glas und Seifenblasen",
+            bg: #0E55B0, backdrop: 1,
+            font: "Segoe UI", strong: 600, hero: 64px, big: 46px, body: 30px, small: 24px,
+            fg: #FFFFFF, mid: #DCF1FF, ghost: #FFFFFF8C,
+            low: #FFFFFF26, low2: #FFFFFF42, track: #FFFFFF45, edge: #FFFFFF8C,
+            focus: @linear-gradient(180deg, #74DCFF 0%, #26A8F2 50%, #0A70D2 100%),
+            focus-solid: #1592E6, on-focus: #FFFFFF, accent: #1A9BEA,
+            brand-fill: true, brand-ink: false, gloss: true, glow: #A6EEFFC0, icons: 1, motion: 1, ambient: 1,
+            sound: 1, intro: 1,
+        },
+        {
+            name: "Orient", sub: "Sternmuster in Nachtblau und Gold",
+            bg: #0A1A23, backdrop: 2,
+            font: "Segoe UI Variable Display", strong: 600, hero: 64px, big: 46px, body: 30px, small: 24px,
+            fg: #F4EBDA, mid: #C4B494, ghost: #7C705B,
+            low: #0F2834E6, low2: #173B4AEB, track: #2D4D5A, edge: #D9B46C4D,
+            focus: @linear-gradient(180deg, #F5DB98 0%, #DEB365 55%, #B88A3F 100%),
+            focus-solid: #DEB365, on-focus: #1C1407, accent: #DEB365,
+            brand-fill: false, brand-ink: false, gloss: false, glow: #EAC37A50, icons: 2, motion: 2, ambient: 2,
+            sound: 2, intro: 2,
+        },
+    ];
+}
+
+// Malfarben, die nicht vom gewählten Design abhängen (auch für die Vorschau-Karten im Design-Menü)
+export global Paint {
+    // Fokussierte Fläche in Markenfarbe (Designs mit brand-fill): glänzendes Gelee. Trägt sie ein buntes
+    // Marken-Logo, wird sie zu hellem Glas mit einem Hauch Markenfarbe (wie die Taskleiste von Windows 7) –
+    // sonst verschwände das Logo in seiner eigenen Farbe.
+    public pure function jelly(c: color, logo: bool) -> brush {
+        return logo ? @linear-gradient(180deg, c.mix(Colors.white, 0.08) 0%, c.mix(Colors.white, 0.24) 55%, c.mix(Colors.white, 0.46) 100%)
+            : @linear-gradient(180deg, c.mix(Colors.white, 0.55) 0%, c 55%, c.darker(0.25) 100%);
+    }
+}
+
+// Auswahl (setzt Rust, design.rs). Vorgabe look 0 – gilt auch für die Schreibtisch-Tafel.
+export global Appearance {
+    in property <int> look: 0;
+    in property <image> backdrop;               // Hintergrundbild des Designs
+    in property <image> shine;                  // Leuchtbild dazu (Orient: nur die Goldlinien), sonst leer
+    // Renderer kann skalieren (Grafikkarte, „Animationen: voll“). Der Software-Renderer ignoriert
+    // transform-scale ohne Fehler – Wichtiges wird daher über echte Größen animiert, Zoom nur als Zugabe.
+    in property <bool> gpu: false;
+    // Dauerhafte Bewegung erlaubt (Blasen, Pulsieren): „Animationen: voll“ und SofaOS sichtbar.
+    // Ausgeblendet (App vorne) zeichnet SofaOS dann gar nicht.
+    in property <bool> lively: true;
+}
+
+// Kurven über einer linearen Uhr t (0..1) – für Bewegungen, die aus einer gemeinsamen Uhr berechnet werden
+// (Staffelung, Morph). Einfache Eigenschafts-Animationen nehmen weiter Theme.ease/Theme.spring.
+export global Motion {
+    // weich auslaufend (kubisch)
+    public pure function out(t: float) -> float {
+        return 1 - Math.pow(1 - Math.clamp(t, 0, 1), 3);
+    }
+    // federnd: schießt ~8 % über das Ziel und schwingt aus
+    public pure function spring(t: float) -> float {
+        return t <= 0 ? 0 : t >= 1 ? 1 : 1 - Math.exp(-7 * t) * Math.cos(8.5rad * t);
+    }
+    // stark federnd (Seifenblase bläst sich auf): ~24 % Überschwingen
+    public pure function bounce(t: float) -> float {
+        return t <= 0 ? 0 : t >= 1 ? 1 : 1 - Math.exp(-5 * t) * Math.cos(11rad * t);
+    }
+    // Wabbeln: -1..1, beginnt und endet bei 0 und klingt ab (Seifenblase beim Aufblasen)
+    public pure function wobble(p: float) -> float {
+        return p <= 0 || p >= 1 ? 0 : Math.exp(-3.2 * p) * (1 - p) * Math.sin(2.6turn * p);
+    }
+    // fließend: langsam an, langsam aus, ohne Überschwingen – nur für Abläufe, die nicht auf eine Taste antworten
+    // (Startanimation, Ausblenden, Sternblende); was auf einen Tastendruck folgt, muss sofort anlaufen
+    public pure function flow(t: float) -> float {
+        return 0.5 - 0.5 * Math.cos(0.5turn * Math.clamp(t, 0, 1));
+    }
+    // gleitend (Orient): setzt sofort ein, läuft lang und weich aus, ohne Überschwingen (Sinus-Viertel)
+    public pure function glide(t: float) -> float {
+        return Math.sin(0.25turn * Math.clamp(t, 0, 1));
+    }
+    // Staffelung: Fortschritt von Element k (0..1), wenn die gemeinsame Uhr bei t steht
+    public pure function at(t: float, k: float, gap: float, span: float) -> float {
+        return Math.clamp((t - k * gap) / span, 0, 1);
+    }
+    // Abschnitt einer Uhr in Millisekunden (Startanimation): 0 vor `from`, 1 nach `from + len`
+    public pure function part(now: float, from: float, len: float) -> float {
+        return Math.clamp((now - from) / len, 0, 1);
+    }
+}
+
+// Werte des gewählten Designs – nur diese benutzt die Oberfläche
+export global Theme {
+    property <Look> l: Looks.all[Appearance.look];
+    out property <image> backdrop: Appearance.backdrop;
+    out property <color> bg: l.bg;
+    out property <bool> has-backdrop: l.backdrop > 0;
+    out property <image> shine: Appearance.shine;
+    out property <string> font: l.font;
+    out property <int> strong: l.strong;
+    out property <length> hero: l.hero;
+    out property <length> big: l.big;
+    out property <length> body: l.body;
+    out property <length> small: l.small;
+    out property <color> fg: l.fg;
+    out property <color> mid: l.mid;
+    out property <color> ghost: l.ghost;
+    out property <color> low: l.low;
+    out property <color> low2: l.low2;
+    out property <color> track: l.track;
+    out property <color> edge: l.edge;
+    out property <length> edge-w: l.edge.alpha > 0 ? 2px : 0px;
+    out property <brush> focus: l.focus;
+    out property <color> focus-solid: l.focus-solid;
+    out property <color> on-focus: l.on-focus;
+    out property <color> accent: l.accent;
+    out property <bool> brand-fill: l.brand-fill;
+    out property <bool> brand-ink: l.brand-ink;
+    out property <bool> gloss: l.gloss;
+    out property <color> glow: l.glow;
+    out property <int> icons: l.icons;
+    out property <int> ambient: l.ambient;
+    // Bewegung je Design (Werte: Aero : Orient : Schlicht).
+    // Schlicht: kurz und ruhig, Ansichten gleiten leicht von unten herein.
+    // Frutiger Aero: weich und verspielt – Fokus und Ansichten federn nach, Ansichten zoomen auf.
+    // Orient: ruhig und gleitend, nichts schießt über; Ansichten tauchen sanft auf, Licht läuft über das Muster.
+    // Jede Bewegung setzt aber SOFORT ein (nie langsam anlaufen): eine Kurve mit langsamem Start (früher
+    // cubic-bezier(0.45, 0, 0.2, 1): nach 100 ms erst 7 % des Wegs, bei schnellem Blättern beginnt jeder Schritt
+    // neu bei null) wirkte am Fernseher „total verzögert“. Die Ruhe kommt aus dem langen, weichen Auslaufen.
+    out property <int> motion: l.motion;
+    property <bool> aero: l.motion == 1;
+    property <bool> orient: l.motion == 2;
+    out property <duration> quick: aero ? 260ms : orient ? 260ms : 180ms;      // Fokus an einem Element (Größe, Farbe)
+    out property <duration> slide: aero ? 480ms : orient ? 520ms : 380ms;      // Leisten gleiten unter dem Fixpunkt
+    out property <duration> glide: aero ? 420ms : orient ? 420ms : 200ms;      // Fokus-Fläche wandert zur nächsten Zeile
+    out property <duration> pop: aero ? 460ms : orient ? 560ms : 230ms;        // Ansicht, Ordner oder App öffnet
+    out property <easing> ease: cubic-bezier(0.2, 0.75, 0.15, 1);              // weich auslaufend (Deckkraft, Farben)
+    out property <easing> spring: aero ? cubic-bezier(0.3, 1.5, 0.55, 1)      // Lage und Größe
+        : orient ? cubic-bezier(0.25, 0.6, 0.3, 1) : cubic-bezier(0.2, 0.75, 0.15, 1);
+    out property <float> pop-from: aero ? 0.94 : orient ? 0.97 : 1.0;         // Ansicht zoomt ab dieser Größe auf (nur Grafikkarte)
+    // Öffnen einer Ansicht: eine gemeinsame Uhr (enter), die Elemente starten gestaffelt (gap, span: Anteile der Uhr),
+    // vom Fokus nach außen. Schlicht: steigen ruhig auf; Aero: blasen sich federnd auf (inflate) und steigen höher;
+    // Orient: tauchen langsam auf und steigen kaum.
+    out property <duration> enter: aero ? 820ms : orient ? 980ms : 560ms;
+    out property <float> gap: aero ? 0.085 : orient ? 0.06 : 0.07;
+    out property <float> span: aero ? 0.62 : orient ? 0.6 : 0.5;
+    out property <length> rise: aero ? 54px : orient ? 16px : 26px;
+    out property <float> inflate: aero ? 0.55 : 0.0;
+    // Morph (Kachel → Bildschirm und zurück, motion.slint): Gesamtdauer und Zeitpunkt, an dem der Bildschirm
+    // bedeckt ist – dann wechselt Rust die Ansicht bzw. blendet SofaOS aus (liest morph-hold).
+    out property <duration> morph: aero ? 860ms : orient ? 1100ms : 520ms;
+    out property <duration> morph-hold: aero ? 400ms : orient ? 500ms : 220ms;
+    // ab wann der Inhalt der neuen Ansicht einläuft (Schlicht: schon unter der Fläche, damit kein leerer Moment
+    // entsteht; Aero: erst wenn die Blase platzt; Orient: während der Stern sich auflöst)
+    out property <duration> morph-show: aero ? 400ms : orient ? 380ms : 110ms;
+    // Startanimation (intro.slint): Gesamtdauer und Zeitpunkt, ab dem die Ansicht darunter einläuft (Rust liest beide)
+    out property <int> intro-style: l.intro;
+    out property <duration> intro-time: l.intro == 1 ? 3600ms : l.intro == 2 ? 4200ms : 3000ms;
+    out property <duration> intro-reveal: l.intro == 1 ? 2650ms : l.intro == 2 ? 3150ms : 2350ms;
+    public pure function curve(t: float) -> float {
+        return root.motion == 1 ? Motion.spring(t) : root.motion == 2 ? Motion.glide(t) : Motion.out(t);
+    }
+    // Icon auf der fokussierten Fläche: in Markenfarbe (Schlicht) oder in on-focus
+    public pure function focus-ink(brand: color) -> color {
+        return root.brand-ink ? brand : root.on-focus;
+    }
+    // fest (kein Teil eines Designs)
+    out property <length> tight: -0.4px;   // Buchstabenabstand großer Titel
+}
+
+// Icon-Nummern (müssen zu den Nummern in app.rs passen). Drei Sätze mit gleicher Reihenfolge:
+// line = einfarbig (Slint färbt), aero = Glas-Glyphen und Marken-Logos (werden nicht eingefärbt),
+// orient = feine Linie (Slint färbt). Erzeugt: tools\make-icons.ps1
 export global Icons {
-    out property <[image]> list: [
+    out property <[image]> line: [
         @image-url("icons/pad.svg"),        // 0  Spiele / Controller
         @image-url("icons/video.svg"),      // 1  YouTube
         @image-url("icons/globe.svg"),      // 2  Web
@@ -50,12 +255,125 @@ export global Icons {
         @image-url("icons/library.svg"),    // 26 Spiele-Ordner
         @image-url("icons/steam.svg"),      // 27 Steam / Big Picture
         @image-url("icons/close.svg"),      // 28 Schließen
+        @image-url("icons/arcade.svg"),     // 29 Eigene Spiele
+        @image-url("icons/palette.svg"),    // 30 Design
+        @image-url("icons/speaker.svg"),      // 31 Lautstärke
+        @image-url("icons/timer.svg"),      // 32 Ausschalt-Timer
+        @image-url("icons/headphones.svg"),      // 33 Tonausgabe
+        @image-url("icons/screens.svg"),      // 34 Fenster verschieben
+        @image-url("icons/sun.svg"),      // 35 Wetter: klar
+        @image-url("icons/cloud.svg"),      // 36 bewölkt
+        @image-url("icons/rain.svg"),      // 37 Regen
+        @image-url("icons/snow.svg"),      // 38 Schnee
+        @image-url("icons/fog.svg"),      // 39 Nebel
+        @image-url("icons/storm.svg"),      // 40 Gewitter
+        @image-url("icons/partly.svg"),      // 41 heiter
     ];
+    out property <[image]> aero: [
+        @image-url("icons/aero/pad.svg"),
+        @image-url("icons/aero/video.svg"),
+        @image-url("icons/aero/globe.svg"),
+        @image-url("icons/aero/note.svg"),
+        @image-url("icons/aero/gear.svg"),
+        @image-url("icons/aero/power.svg"),
+        @image-url("icons/aero/bookmark.svg"),
+        @image-url("icons/aero/search.svg"),
+        @image-url("icons/aero/play.svg"),
+        @image-url("icons/aero/pause.svg"),
+        @image-url("icons/aero/next.svg"),
+        @image-url("icons/aero/prev.svg"),
+        @image-url("icons/aero/lock.svg"),
+        @image-url("icons/aero/moon.svg"),
+        @image-url("icons/aero/restart.svg"),
+        @image-url("icons/aero/exit.svg"),
+        @image-url("icons/aero/lan.svg"),
+        @image-url("icons/aero/shift.svg"),
+        @image-url("icons/aero/backspace.svg"),
+        @image-url("icons/aero/space.svg"),
+        @image-url("icons/aero/ps-cross.svg"),
+        @image-url("icons/aero/ps-circle.svg"),
+        @image-url("icons/aero/ps-square.svg"),
+        @image-url("icons/aero/ps-triangle.svg"),
+        @image-url("icons/aero/ps-face.svg"),
+        @image-url("icons/aero/home.svg"),
+        @image-url("icons/aero/library.svg"),
+        @image-url("icons/aero/steam.svg"),
+        @image-url("icons/aero/close.svg"),
+        @image-url("icons/aero/arcade.svg"),
+        @image-url("icons/aero/palette.svg"),
+        @image-url("icons/aero/speaker.svg"),
+        @image-url("icons/aero/timer.svg"),
+        @image-url("icons/aero/headphones.svg"),
+        @image-url("icons/aero/screens.svg"),
+        @image-url("icons/aero/sun.svg"),
+        @image-url("icons/aero/cloud.svg"),
+        @image-url("icons/aero/rain.svg"),
+        @image-url("icons/aero/snow.svg"),
+        @image-url("icons/aero/fog.svg"),
+        @image-url("icons/aero/storm.svg"),
+        @image-url("icons/aero/partly.svg"),
+    ];
+    out property <[image]> orient: [
+        @image-url("icons/orient/pad.svg"),
+        @image-url("icons/orient/video.svg"),
+        @image-url("icons/orient/globe.svg"),
+        @image-url("icons/orient/note.svg"),
+        @image-url("icons/orient/gear.svg"),
+        @image-url("icons/orient/power.svg"),
+        @image-url("icons/orient/bookmark.svg"),
+        @image-url("icons/orient/search.svg"),
+        @image-url("icons/orient/play.svg"),
+        @image-url("icons/orient/pause.svg"),
+        @image-url("icons/orient/next.svg"),
+        @image-url("icons/orient/prev.svg"),
+        @image-url("icons/orient/lock.svg"),
+        @image-url("icons/orient/moon.svg"),
+        @image-url("icons/orient/restart.svg"),
+        @image-url("icons/orient/exit.svg"),
+        @image-url("icons/orient/lan.svg"),
+        @image-url("icons/orient/shift.svg"),
+        @image-url("icons/orient/backspace.svg"),
+        @image-url("icons/orient/space.svg"),
+        @image-url("icons/orient/ps-cross.svg"),
+        @image-url("icons/orient/ps-circle.svg"),
+        @image-url("icons/orient/ps-square.svg"),
+        @image-url("icons/orient/ps-triangle.svg"),
+        @image-url("icons/orient/ps-face.svg"),
+        @image-url("icons/orient/home.svg"),
+        @image-url("icons/orient/library.svg"),
+        @image-url("icons/orient/steam.svg"),
+        @image-url("icons/orient/close.svg"),
+        @image-url("icons/orient/arcade.svg"),
+        @image-url("icons/orient/palette.svg"),
+        @image-url("icons/orient/speaker.svg"),
+        @image-url("icons/orient/timer.svg"),
+        @image-url("icons/orient/headphones.svg"),
+        @image-url("icons/orient/screens.svg"),
+        @image-url("icons/orient/sun.svg"),
+        @image-url("icons/orient/cloud.svg"),
+        @image-url("icons/orient/rain.svg"),
+        @image-url("icons/orient/snow.svg"),
+        @image-url("icons/orient/fog.svg"),
+        @image-url("icons/orient/storm.svg"),
+        @image-url("icons/orient/partly.svg"),
+    ];
+    // Marken-Logos (bunt, nicht eingefärbt, in Kacheln größer): im Satz Aero YouTube, Web, Musik, Steam
+    public pure function logo(pack: int, icon: int) -> bool {
+        return pack == 1 && (icon == 1 || icon == 2 || icon == 3 || icon == 27);
+    }
+    // Größe eines Icons in Kacheln und Punkten relativ zur Glyphe (Logos füllen die Kachel mehr)
+    public pure function scale(pack: int, icon: int) -> float {
+        return pack == 1 && (icon == 1 || icon == 2 || icon == 3 || icon == 27) ? 1.45 : 1;
+    }
 }
 
+// Icon aus dem Satz des Designs. `ink` färbt nur einfarbige Sätze.
 export component Icon inherits Image {
     in property <int> icon;
-    source: icon >= 0 ? Icons.list[icon] : Icons.list[0];
-    visible: icon >= 0;
+    in property <color> ink: Theme.fg;
+    in property <int> pack: Theme.icons;       // Design-Vorschau setzt den Satz ihres Designs
+    source: root.icon < 0 ? Icons.line[0] : root.pack == 1 ? Icons.aero[root.icon] : root.pack == 2 ? Icons.orient[root.icon] : Icons.line[root.icon];
+    visible: root.icon >= 0;
     image-fit: contain;
+    colorize: root.pack == 1 ? transparent : root.ink;
 }

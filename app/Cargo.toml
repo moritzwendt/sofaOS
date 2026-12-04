@@ -15,6 +15,8 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 # Steam-Cover (JPG/PNG) laden und verkleinern – gleiche Version, die Slint ohnehin mitbringt
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+# für das #[interface]-Makro (audio.rs: IPolicyConfig) – dieselbe Version, die windows ohnehin mitbringt
+windows-core = "0.101.0"
 windows = { version = "0.101.0", features = [
     "Win32_Foundation",
     "Win32_Devices_Display",
@@ -40,6 +42,14 @@ windows = { version = "0.101.0", features = [
     "Win32_Devices_HumanInterfaceDevice",
     "Win32_Devices_DeviceAndDriverInstallation",
     "Win32_System_IO",
+    "Wdk_System_Threading",
+    # Läuft gerade (Windows-Mediensitzung), Wetter (HTTP), Tonausgabe (Gerätenamen), Fensterliste (verborgene Fenster)
+    "Foundation",
+    "Media_Control",
+    "Storage_Streams",
+    "Web_Http",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_Graphics_Dwm",
 ] }
 
 [build-dependencies]

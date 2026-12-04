@@ -1,19 +1,42 @@
-import { Theme } from "theme.slint";
+import { Theme, Icon, Icons } from "theme.slint";
 import { SettingRow } from "views.slint";
+import { NowPlaying, Weather, NowCard } from "common.slint";
 
-// Schreibtisch-Tafel: liegt schwarz auf den anderen Bildschirmen, solange SofaOS am Fernseher läuft.
-// Mit der Maus bedienbar (Einstellungen, Beenden). Responsiv – passt auf jede Monitorgröße.
+// Schreibtisch-Tafel: liegt auf den anderen Bildschirmen, solange SofaOS am Fernseher läuft – schlicht dunkel oder
+// im Design des Fernsehers (Einstellungen → Anzeige → Schreibtisch-Tafel; Rust setzt dafür Appearance dieses Fensters).
+// Die Haupt-Tafel zeigt Uhr, Wetter und was gerade läuft und holt Fenster zwischen Fernseher und diesem Bildschirm
+// hin und her; Nebentafeln zeigen nur die Uhr. Mit der Maus bedienbar. Im Schreibtisch-Modus liegt die Haupt-Tafel
+// minimiert in der Taskleiste („SofaOS – Schreibtisch“). Responsiv – passt auf jede Monitorgröße.
+
+// Ein Fenster in den Listen: Titel und Programm
+export struct DeskWin { title: string, app: string }
 
 component Button inherits Rectangle {
     in property <string> label;
     in property <bool> primary;
+    in property <bool> raised;      // liegt selbst auf einer Fläche (Fensterliste) → eine Stufe heller
     callback clicked();
-    height: 52px;
-    width: t.preferred-width + 56px;
-    border-radius: 26px;
-    background: root.primary ? (ta.has-hover ? #FFFFFF : Theme.fg) : (ta.has-hover ? Theme.low2 : Theme.low);
+    height: 48px;
+    width: t.preferred-width + 48px;
+    border-radius: 24px;
+    background: root.primary ? Theme.focus : (root.raised ? (ta.has-hover ? Theme.track : Theme.low2) : (ta.has-hover ? Theme.low2 : Theme.low));
+    border-width: Theme.edge-w; border-color: Theme.edge;
+    opacity: root.primary && ta.has-hover ? 0.88 : 1;
     animate background { duration: 120ms; }
-    t := Text { text: root.label; font-size: 18px; font-weight: 600; color: root.primary ? Theme.bg : Theme.fg; }
+    t := Text { text: root.label; font-size: 18px; font-weight: Theme.strong; color: root.primary ? Theme.on-focus : Theme.fg; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// Runde Taste mit Icon (⏮ ⏯ ⏭)
+component RoundButton inherits Rectangle {
+    in property <int> icon;
+    in property <bool> primary;
+    callback clicked();
+    width: 52px; height: 52px; border-radius: 26px;
+    background: root.primary ? Theme.focus : (ta.has-hover ? Theme.low2 : Theme.low);
+    border-width: Theme.edge-w; border-color: Theme.edge;
+    opacity: root.primary && ta.has-hover ? 0.88 : 1;
+    Icon { icon: root.icon; width: 22px; height: 22px; ink: root.primary ? Theme.on-focus : Theme.fg; }
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
@@ -29,8 +52,35 @@ component Small inherits Rectangle {
 component Logo inherits Rectangle {
     in property <length> size: 96px;
     width: root.size; height: root.size;
-    Rectangle { width: root.size * 0.64; height: self.width; border-radius: self.width / 2; border-width: root.size * 0.065; border-color: #62626A; }
+    Rectangle { width: root.size * 0.64; height: self.width; border-radius: self.width / 2; border-width: root.size * 0.065; border-color: Theme.mid; }
     Rectangle { width: root.size * 0.30; height: self.width; border-radius: self.width / 2; background: Theme.fg; }
+}
+
+// Fensterliste mit einer Aktion je Fenster („Hierher holen“, „Zum Fernseher“)
+component WinList inherits VerticalLayout {
+    in property <string> title;
+    in property <[DeskWin]> items;
+    in property <string> action;
+    in property <string> empty;
+    callback act(int);
+    spacing: 8px;
+    Text { text: root.title; font-size: 18px; font-weight: Theme.strong; color: Theme.mid; }
+    if root.items.length == 0: Text { height: 52px; text: root.empty; font-size: 18px; color: Theme.ghost; vertical-alignment: center; }
+    for w[i] in root.items: Rectangle {
+        height: 64px; border-radius: 18px;
+        background: ta.has-hover ? Theme.low2 : Theme.low;
+        border-width: Theme.edge-w; border-color: Theme.edge;
+        ta := TouchArea { }
+        HorizontalLayout {
+            padding-left: 20px; padding-right: 8px; spacing: 14px;
+            VerticalLayout {
+                alignment: center; horizontal-stretch: 1;
+                Text { text: w.title; font-size: 18px; color: Theme.fg; overflow: elide; }
+                Text { text: w.app; font-size: 14px; color: Theme.mid; overflow: elide; }
+            }
+            VerticalLayout { alignment: center; Button { label: root.action; raised: true; clicked => { root.act(i); } } }
+        }
+    }
 }
 
 export component DeskWindow inherits Window {
@@ -38,13 +88,20 @@ export component DeskWindow inherits Window {
     icon: @image-url("../assets/icon-256.png");
     no-frame: true;
     background: Theme.bg;
-    default-font-family: "Segoe UI Variable Display";
+    default-font-family: Theme.font;
     preferred-width: 1280px;
     preferred-height: 720px;
 
     in property <bool> main: true;          // nur die Haupt-Tafel hat Bedienelemente
     in property <string> tv-name;
     in property <string> clock;
+    in property <string> date;
+    in property <Weather> weather;
+    in property <NowPlaying> now;
+    in property <string> off-note;          // Ausschalt-Timer („Aus in 28 min“), leer = aus
+    in property <bool> desk-mode;           // jemand arbeitet am Schreibtisch (Tafel ist dann ein normales Fenster)
+    in property <[DeskWin]> tv-wins;        // Fenster auf dem Fernseher
+    in property <[DeskWin]> here-wins;      // Fenster auf diesem Bildschirm
     in-out property <bool> settings-open;
     in property <[string]> categories;
     in property <int> cat-index;
@@ -53,37 +110,111 @@ export component DeskWindow inherits Window {
     callback toggle-settings();
     callback select-cat(int);
     callback row-step(int, int);            // Zeile, Richtung (0 = wie Klick/A)
+    callback set-text(int, string);         // Textzeile (Wetter-Ort) übernehmen
+    callback media(int);                    // 0 zurück, 1 Pause/Weiter, 2 weiter
+    callback bring(int);                    // Fenster vom Fernseher hierher
+    callback send(int);                     // Fenster von hier zum Fernseher
+    callback cancel-timer();
+    callback hide-panel();
 
-    if !root.settings-open || !root.main: VerticalLayout {
-        alignment: center;
-        spacing: 18px;
-        HorizontalLayout { alignment: center; Logo { size: root.main ? 112px : 64px; } }
+    // Hintergrund des Designs (nur „im Design“)
+    if Theme.has-backdrop: Image { x: 0; y: 0; width: root.width; height: root.height; source: Theme.backdrop; image-fit: cover; }
+
+    // Nebentafeln: nur Uhr und Datum, zurückhaltend
+    if !root.main: VerticalLayout {
+        alignment: center; spacing: 6px;
+        Text { text: root.clock; font-size: min(root.height * 0.14, 160px); font-weight: 300; color: Theme.ghost; horizontal-alignment: center; }
+        Text { text: root.date; font-size: 22px; color: Theme.ghost; horizontal-alignment: center; }
+    }
+
+    if root.main && !root.settings-open: board := Rectangle {
+        property <length> pad: clamp(root.width * 0.04, 32px, 96px);
+        property <length> top: board.pad * 0.6 + 52px;
+
+        // Kopfzeile
         HorizontalLayout {
-            alignment: center;
-            Text { text: "SofaOS"; font-size: root.main ? 44px : 26px; font-weight: 600; color: root.main ? Theme.fg : Theme.ghost; }
-        }
-        if root.main: HorizontalLayout {
-            alignment: center;
+            x: board.pad; y: board.pad * 0.6; width: root.width - 2 * board.pad; height: 52px;
+            spacing: 12px;
+            VerticalLayout { alignment: center; Logo { size: 40px; } }
             Text {
-                text: "Läuft auf " + (root.tv-name == "" ? "dem Fernseher" : root.tv-name) + "  ·  " + root.clock;
-                font-size: 18px; color: Theme.mid;
+                text: "SofaOS  ·  läuft auf " + (root.tv-name == "" ? "dem Fernseher" : root.tv-name);
+                font-size: 18px; color: Theme.mid; vertical-alignment: center; horizontal-stretch: 1; overflow: elide;
             }
+            if root.desk-mode: VerticalLayout { alignment: center; Button { label: "Ausblenden"; clicked => { root.hide-panel(); } } }
+            VerticalLayout { alignment: center; Button { label: "Einstellungen"; clicked => { root.toggle-settings(); } } }
+            VerticalLayout { alignment: center; Button { label: "SofaOS beenden"; primary: true; clicked => { root.quit(); } } }
         }
-        if root.main: HorizontalLayout {
-            alignment: center; spacing: 12px; padding-top: 24px;
-            Button { label: "Einstellungen"; clicked => { root.toggle-settings(); } }
-            Button { label: "SofaOS beenden"; primary: true; clicked => { root.quit(); } }
+
+        HorizontalLayout {
+            x: board.pad; y: board.top; width: root.width - 2 * board.pad; height: root.height - board.top - board.pad * 0.8;
+            spacing: board.pad;
+            // links: Uhr, Datum, Wetter, Läuft gerade, Ausschalt-Timer
+            VerticalLayout {
+                alignment: center; spacing: 4px; horizontal-stretch: 1;
+                Text {
+                    text: root.clock; font-size: clamp(root.height * 0.17, 96px, 230px); font-weight: 300;
+                    letter-spacing: -2px; color: Theme.fg;
+                }
+                Text { text: root.date; font-size: 26px; color: Theme.mid; }
+                if root.weather.shown: HorizontalLayout {
+                    alignment: start; spacing: 14px; padding-top: 22px;
+                    VerticalLayout { alignment: center; Icon { icon: root.weather.icon; width: 40px; height: 40px; ink: Theme.fg; } }
+                    Text { text: root.weather.temp; font-size: 36px; font-weight: Theme.strong; color: Theme.fg; vertical-alignment: center; }
+                    Text {
+                        text: root.weather.text + "  ·  " + root.weather.range + "  ·  " + root.weather.place;
+                        font-size: 20px; color: Theme.mid; vertical-alignment: center; overflow: elide;
+                    }
+                }
+                if root.now.shown: HorizontalLayout {
+                    alignment: start; padding-top: 40px;
+                    Rectangle {
+                        width: np.preferred-width; height: np.preferred-height;
+                        border-radius: 32px; background: Theme.low; border-width: Theme.edge-w; border-color: Theme.edge;
+                        np := HorizontalLayout {
+                            padding: 18px; padding-right: 22px; spacing: 28px;
+                            NowCard { now: root.now; art: 88px; max-text: 440px; }
+                            HorizontalLayout {
+                                spacing: 10px; alignment: center;
+                                VerticalLayout { alignment: center; RoundButton { icon: 11; clicked => { root.media(0); } } }
+                                VerticalLayout { alignment: center; RoundButton { icon: root.now.playing ? 9 : 8; primary: true; clicked => { root.media(1); } } }
+                                VerticalLayout { alignment: center; RoundButton { icon: 10; clicked => { root.media(2); } } }
+                            }
+                        }
+                    }
+                }
+                if root.off-note != "": HorizontalLayout {
+                    alignment: start; spacing: 12px; padding-top: 28px;
+                    VerticalLayout { alignment: center; Icon { icon: 32; width: 26px; height: 26px; ink: Theme.mid; } }
+                    Text { text: root.off-note; font-size: 20px; color: Theme.fg; vertical-alignment: center; }
+                    VerticalLayout { alignment: center; Button { label: "Abbrechen"; clicked => { root.cancel-timer(); } } }
+                }
+            }
+            // rechts: Fenster zwischen Fernseher und diesem Bildschirm
+            VerticalLayout {
+                width: min(640px, (root.width - 3 * board.pad) * 0.46);
+                alignment: center; spacing: 34px;
+                WinList {
+                    title: "Auf dem Fernseher"; items: root.tv-wins; action: "Hierher holen"; empty: "Keine Fenster";
+                    act(i) => { root.bring(i); }
+                }
+                WinList {
+                    title: "Auf diesem Bildschirm"; items: root.here-wins; action: "Zum Fernseher"; empty: "Keine Fenster";
+                    act(i) => { root.send(i); }
+                }
+            }
         }
     }
 
     if root.settings-open && root.main: Rectangle {
         width: min(1000px, root.width - 96px);
-        height: min(640px, root.height - 96px);
+        height: min(680px, root.height - 96px);
+        border-radius: 28px; background: Theme.has-backdrop ? Theme.low2 : transparent;
         VerticalLayout {
+            padding: Theme.has-backdrop ? 32px : 0px;
             spacing: 28px;
             HorizontalLayout {
                 spacing: 16px;
-                Text { text: "Einstellungen"; font-size: 30px; font-weight: 600; color: Theme.fg; vertical-alignment: center; horizontal-stretch: 1; }
+                Text { text: "Einstellungen"; font-size: 30px; font-weight: Theme.strong; color: Theme.fg; vertical-alignment: center; horizontal-stretch: 1; }
                 Button { label: "Fertig"; primary: true; clicked => { root.toggle-settings(); } }
             }
             HorizontalLayout {
@@ -103,12 +234,12 @@ export component DeskWindow inherits Window {
                     spacing: 6px; alignment: start; horizontal-stretch: 1;
                     for r[i] in root.rows: Rectangle {
                         height: 62px; border-radius: 16px;
-                        background: row-ta.has-hover && r.kind != 3 ? Theme.low : transparent;
-                        row-ta := TouchArea { mouse-cursor: r.kind == 3 ? default : pointer; clicked => { if (r.kind != 3) { root.row-step(i, 0); } } }
+                        background: row-ta.has-hover && r.kind < 3 ? Theme.low : transparent;
+                        row-ta := TouchArea { mouse-cursor: r.kind >= 3 ? default : pointer; clicked => { if (r.kind < 3) { root.row-step(i, 0); } } }
                         HorizontalLayout {
                             padding-left: 20px; padding-right: 16px; spacing: 12px;
                             Text { text: r.label; font-size: 18px; color: Theme.fg; vertical-alignment: center; horizontal-stretch: 1; }
-                            // 0 Auswahl, 1 Schalter, 2 Regler, 3 Info
+                            // 0 Auswahl, 1 Schalter, 2 Regler, 3 Info, 4 Text
                             if r.kind == 0: HorizontalLayout {
                                 spacing: 10px; alignment: end;
                                 VerticalLayout { alignment: center; Small { label: "‹"; clicked => { root.row-step(i, -1); } } }
@@ -141,6 +272,23 @@ export component DeskWindow inherits Window {
                                 Text { min-width: 56px; text: r.value; font-size: 18px; color: Theme.mid; horizontal-alignment: right; vertical-alignment: center; }
                             }
                             if r.kind == 3: Text { text: r.value; font-size: 18px; color: Theme.mid; vertical-alignment: center; }
+                            if r.kind == 4: HorizontalLayout {
+                                spacing: 10px; alignment: end;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        width: 280px; height: 42px; border-radius: 12px;
+                                        background: Theme.low2; border-width: 1px; border-color: ti.has-focus ? Theme.fg : Theme.track;
+                                        Text { x: 14px; text: "z. B. Berlin"; font-size: 18px; color: Theme.ghost; visible: ti.text == ""; }
+                                        ti := TextInput {
+                                            x: 14px; width: parent.width - 28px; height: parent.height;
+                                            text: r.value; font-size: 18px; color: Theme.fg; vertical-alignment: center;
+                                            accepted => { root.set-text(i, self.text); }
+                                        }
+                                    }
+                                }
+                                VerticalLayout { alignment: center; Small { label: "✓"; clicked => { root.set-text(i, ti.text); } } }
+                            }
                         }
                     }
                 }

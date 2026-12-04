@@ -1,11 +1,14 @@
-import { Theme } from "theme.slint";
-import { Hint, HomeItem, TopBar, Hints, Toast } from "common.slint";
+import { Theme, Looks, Look, Appearance } from "theme.slint";
+import { Hint, HomeItem, TopBar, Hints, Toast, Enter, NowPlaying, Weather, VolumeOsd } from "common.slint";
 import { Quick, HomeRail, HomeWheel } from "home.slint";
 import { KbKey, Petal, SearchView } from "keyboard.slint";
-import { Bookmark, SettingRow, PowerItem, BookmarksView, SettingsView, PowerView, LaunchView, GamesView, SwitchView } from "views.slint";
+import { Bookmark, SettingRow, PowerItem, SwitchGroup, BookmarksView, SettingsView, PowerView, LaunchView, GamesView, SwitchView, DesignView } from "views.slint";
+import { Place, Morph, Bubbles, Shimmer } from "motion.slint";
+import { Intro } from "intro.slint";
+import { RestScreen } from "rest.slint";
 
-export { Hint, HomeItem, Quick, KbKey, Petal, Bookmark, SettingRow, PowerItem }
-export { DeskWindow } from "desk.slint";
+export { Hint, HomeItem, Quick, KbKey, Petal, Bookmark, SettingRow, PowerItem, SwitchGroup, Appearance, Looks, Look, Theme, Place, NowPlaying, Weather }
+export { DeskWindow, DeskWin } from "desk.slint";
 
 // Die Bühne ist immer 1920 × 1080 logische Pixel (Skalierung setzt main.rs).
 export component AppWindow inherits Window {
@@ -13,14 +16,29 @@ export component AppWindow inherits Window {
     icon: @image-url("../assets/icon-256.png");
     no-frame: true;
     background: #000000;
-    default-font-family: "Segoe UI Variable Display";
+    default-font-family: Theme.font;
     preferred-width: 1920px;
     preferred-height: 1080px;
 
     callback key(string, bool, bool);   // Tastentext, gedrückt, Wiederholung
 
     // ---- allgemein ----
-    in property <int> view;             // 0 Start, 1 Suche, 2 Lesezeichen, 3 Einstellungen, 4 Energie, 5 App-Start, 6 Spiele, 7 Umschalter
+    in property <int> view;             // 0 Start, 1 Suche, 2 Lesezeichen, 3 Einstellungen, 4 Energie, 5 App-Start, 6 Spiele, 7 Umschalter, 8 Design
+    // ---- Bewegung (app.rs: set_view, morph) ----
+    in property <int> prev-view: -1;   // vorige Ansicht: bleibt kurz stehen und blendet aus
+    in property <bool> veil;            // alles ausblenden (eine App kommt gleich nach vorn)
+    in property <int> enter-seq;        // hochzählen = Öffnen der aktuellen Ansicht noch einmal abspielen
+    in property <duration> enter-delay; // Inhalt erst, wenn der Morph den Bildschirm bedeckt
+    in property <int> morph-seq;
+    in property <int> morph-kind;
+    in property <Place> morph-from;
+    in property <color> morph-tint;
+    in property <int> morph-icon: -1;
+    in property <length> morph-dx;      // Zurück: Element ist weitergeglitten (motion.rs: morph_follow)
+    in property <length> morph-dy;
+    in property <float> morph-dz: 1;
+    in property <bool> morph-loose;     // Element nicht mehr gewählt → Morph löst sich auf
+    out property <bool> morph-busy: morph.busy;
     in property <string> clock;
     in property <string> battery;
     in property <bool> pad-mode;
@@ -73,58 +91,143 @@ export component AppWindow inherits Window {
     in property <bool> holding;
     in property <bool> hold-item;
     // ---- Spiele-Ordner ----
+    in property <string> games-title: "Spiele";   // Regal: „Spiele“ (Steam) oder „Eigene Spiele“
+    in property <string> games-empty;
     in property <[HomeItem]> game-items;
     in property <int> game-index;
     // ---- Umschalter ----
     in property <[HomeItem]> switch-items;
+    in property <[SwitchGroup]> switch-groups;
     in property <int> switch-index;
     // ---- App-Start ----
     in property <int> launch-icon;
     in property <string> launch-title;
     in property <string> launch-sub;
+    in property <Place> launch-from;
+    in property <color> launch-tint;
+    in property <image> launch-cover;
+    in property <bool> launch-has-cover;
+    // ---- Design ----
+    in property <[image]> design-thumbs;
+    in property <int> design-index;
+    in property <int> design-active;
+    // ---- Startanimation (intro.rs) ----
+    in property <bool> intro-on;         // Abdeckung bzw. Animation liegt über allem
+    in property <bool> intro-run;        // Uhr läuft
+    in property <bool> intro-skip;       // Taste gedrückt: schnell ausblenden
+    in property <Place> intro-to;        // Landeplatz (fokussierte Kachel), w = 0 → keiner
+    in property <int> intro-icon: -1;
+    // ---- Läuft gerade (media.rs), Wetter (weather.rs), Lautstärke (audio.rs), Ausschalt-Timer (timer.rs), Ruhebild (rest.rs) ----
+    in property <NowPlaying> now;
+    in property <Weather> weather;
+    in property <int> volume;
+    in property <bool> volume-shown;
+    in property <string> off-note;      // „Aus in 28 min“, leer = Timer aus
+    in property <bool> rest-on;
+    in property <string> date;          // „Donnerstag, 3. Dezember“
+    in property <int> rest-shift;
 
     Rectangle {
         x: (root.width - 1920px) / 2; y: (root.height - 1080px) / 2; width: 1920px; height: 1080px;
         background: Theme.bg; clip: true;
+        // Hintergrundbild des Designs (von Rust erzeugt, liegt unter allem)
+        if Theme.has-backdrop: Image { x: 0; y: 0; width: 1920px; height: 1080px; source: Theme.backdrop; image-fit: fill; }
+        // Orient: Schein über die Goldlinien beim Öffnen, Lichtfleck wandert (nur „voll“)
+        if Theme.ambient == 2: Shimmer { seq: root.morph-seq; kind: root.morph-kind; from: root.morph-from; }
+        // Leben im Hintergrund (nur „Animationen: voll“ und solange SofaOS sichtbar ist)
+        // Seiten aus, wo eine Ansicht bis an den Rand reicht (Einstellungen, voller Umschalter, Rad-Tastatur rechts)
+        if Appearance.lively && Theme.ambient == 1: Bubbles {
+            left: root.view != 3 && !(root.view == 7 && root.switch-items.length >= 7);
+            right: root.view != 3 && !(root.view == 7 && root.switch-items.length >= 7) && !(root.view == 1 && root.kb-style == 1);
+        }
 
-        if root.view == 0 && root.home-style == 0: HomeRail {
-            items: root.home-items; index: root.home-index; in-quick: root.home-in-quick;
-            quick: root.quick; quick-index: root.quick-index;
+        // Jede Ansicht steckt in einem Enter: sie öffnet mit der Bewegung des Designs (gestaffelt über `enter`),
+        // die vorige bleibt kurz stehen und blendet aus (prev-view). Kopfzeilen und Hinweise bleiben stehen.
+        if (root.view == 0 || root.prev-view == 0) && root.home-style == 0: e0 := Enter {
+            seq: root.enter-seq; delay: root.enter-delay; leaving: root.view != 0 || root.veil;
+            HomeRail {
+                enter: e0.t;
+                items: root.home-items; index: root.home-index; in-quick: root.home-in-quick;
+                quick: root.quick; quick-index: root.quick-index;
+            }
         }
-        if root.view == 0 && root.home-style == 1: HomeWheel {
-            items: root.wheel-items; index: root.wheel-index; needle: root.wheel-needle;
+        if (root.view == 0 || root.prev-view == 0) && root.home-style == 1: e0w := Enter {
+            seq: root.enter-seq; delay: root.enter-delay; leaving: root.view != 0 || root.veil;
+            HomeWheel { enter: e0w.t; items: root.wheel-items; index: root.wheel-index; needle: root.wheel-needle; }
         }
-        if root.view == 0: TopBar { title: root.clock; right: root.battery; status-icons: true; }
 
-        if root.view == 1: SearchView {
-            style: root.kb-style; before: root.before; after: root.after; ghost: root.ghost; placeholder: root.placeholder;
-            suggestions: root.suggestions; in-suggestions: root.in-suggestions; sugg-index: root.sugg-index;
-            keys: root.keys; key-index: root.key-index;
-            groups: root.groups; petal: root.petal; needle: root.kb-needle; pad-mode: root.pad-mode; hit: root.hit; face: root.face; face-icons: root.face-icons;
+        if root.view == 1 || root.prev-view == 1: Enter {
+            seq: root.enter-seq; delay: root.enter-delay; leaving: root.view != 1 || root.veil;
+            SearchView {
+                style: root.kb-style; before: root.before; after: root.after; ghost: root.ghost; placeholder: root.placeholder;
+                suggestions: root.suggestions; in-suggestions: root.in-suggestions; sugg-index: root.sugg-index;
+                keys: root.keys; key-index: root.key-index;
+                groups: root.groups; petal: root.petal; needle: root.kb-needle; pad-mode: root.pad-mode; hit: root.hit; face: root.face; face-icons: root.face-icons;
+            }
         }
-        if root.view == 2: BookmarksView {
-            folders: root.folders; folder-index: root.folder-index; items: root.bookmarks;
-            index: root.bm-index; in-tabs: root.bm-in-tabs;
+        if root.view == 2 || root.prev-view == 2: e2 := Enter {
+            seq: root.enter-seq; delay: root.enter-delay; leaving: root.view != 2 || root.veil;
+            BookmarksView {
+                enter: e2.t;
+                folders: root.folders; folder-index: root.folder-index; items: root.bookmarks;
+                index: root.bm-index; in-tabs: root.bm-in-tabs;
+            }
         }
-        if root.view == 3: SettingsView {
-            categories: root.categories; cat-index: root.cat-index; rows: root.rows;
-            row-index: root.row-index; in-rows: root.set-in-rows;
+        if root.view == 3 || root.prev-view == 3: e3 := Enter {
+            seq: root.enter-seq; delay: root.enter-delay; leaving: root.view != 3 || root.veil;
+            SettingsView {
+                enter: e3.t;
+                categories: root.categories; cat-index: root.cat-index; rows: root.rows;
+                row-index: root.row-index; in-rows: root.set-in-rows;
+            }
         }
-        if root.view == 4: PowerView {
-            items: root.power-items; index: root.power-index; holding: root.holding; hold-item: root.hold-item;
+        if root.view == 4 || root.prev-view == 4: e4 := Enter {
+            seq: root.enter-seq; delay: root.enter-delay; leaving: root.view != 4 || root.veil;
+            PowerView { enter: e4.t; items: root.power-items; index: root.power-index; holding: root.holding; hold-item: root.hold-item; }
         }
-        if root.view == 5: LaunchView { icon: root.launch-icon; title: root.launch-title; sub: root.launch-sub; }
-        if root.view == 6: GamesView { items: root.game-items; index: root.game-index; }
-        if root.view == 7: SwitchView { items: root.switch-items; index: root.switch-index; }
-        if root.view == 6: TopBar { title: "Spiele"; right: root.clock; }
-        if root.view == 7: TopBar { title: root.clock; right: root.battery; status-icons: true; }
+        if root.view == 5 || root.prev-view == 5: e5 := Enter {
+            seq: root.enter-seq; delay: root.enter-delay; leaving: root.view != 5 || root.veil;
+            LaunchView {
+                enter: e5.t; from: root.launch-from; tint: root.launch-tint; cover: root.launch-cover; has-cover: root.launch-has-cover;
+                icon: root.launch-icon; title: root.launch-title; sub: root.launch-sub;
+            }
+        }
+        if root.view == 6 || root.prev-view == 6: e6 := Enter {
+            seq: root.enter-seq; delay: root.enter-delay; leaving: root.view != 6 || root.veil;
+            GamesView { enter: e6.t; items: root.game-items; index: root.game-index; empty: root.games-empty; }
+        }
+        if root.view == 7 || root.prev-view == 7: e7 := Enter {
+            seq: root.enter-seq; delay: root.enter-delay; leaving: root.view != 7 || root.veil;
+            SwitchView { enter: e7.t; items: root.switch-items; groups: root.switch-groups; index: root.switch-index; now: root.now; }
+        }
+        if root.view == 8 || root.prev-view == 8: e8 := Enter {
+            seq: root.enter-seq; delay: root.enter-delay; leaving: root.view != 8 || root.veil;
+            DesignView { enter: e8.t; thumbs: root.design-thumbs; index: root.design-index; active: root.design-active; }
+        }
 
+        // Morph über den Ansichten, aber unter Kopfzeilen und Hinweisen (die bleiben ruhig stehen)
+        morph := Morph {
+            seq: root.morph-seq; kind: root.morph-kind; from: root.morph-from; tint: root.morph-tint; icon: root.morph-icon;
+            dx: root.morph-dx; dy: root.morph-dy; dz: root.morph-dz; loose: root.morph-loose;
+        }
+
+        // Kopfzeilen und Hinweise
+        if root.view == 0 || root.view == 7: TopBar { title: root.clock; right: root.battery; status-icons: true; note: root.off-note; }
+        if root.view == 6: TopBar { title: root.games-title; right: root.clock; }
+        if root.view == 8: TopBar { title: "Design"; right: root.clock; }
         if root.view >= 1 && root.view <= 4: TopBar {
             title: root.view == 1 ? root.search-title : root.view == 2 ? "Lesezeichen" : root.view == 3 ? "Einstellungen" : "Energie";
             right: root.clock;
         }
         if root.view != 5: Hints { hints: root.hints; }
         Toast { text: root.toast; shown: root.toast-shown; }
+        VolumeOsd { level: root.volume; shown: root.volume-shown; }
+        // Ruhebild über den Ansichten (jede Taste beendet es)
+        if root.rest-on: RestScreen {
+            clock: root.clock; date: root.date; weather: root.weather; now: root.now; note: root.off-note; shift: root.rest-shift;
+        }
+        // Startanimation über allem (auch über Kopfzeile, Hinweisen und Meldungen)
+        if root.intro-on: Intro { run: root.intro-run; skip: root.intro-skip; to: root.intro-to; icon: root.intro-icon; }
     }
 
     fs := FocusScope {

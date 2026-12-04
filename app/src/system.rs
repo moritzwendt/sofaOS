@@ -30,6 +30,28 @@ pub fn shutdown(restart: bool) {
         .spawn();
 }
 
+/// Ausschalt-Timer, Rückfall: Windows selbst fährt in `secs` Sekunden herunter – auch wenn SofaOS bis dahin
+/// abgestürzt oder beendet ist (mit Wartezeit schließt Windows dabei Programme ohne Rückfrage).
+pub fn schedule_shutdown(secs: u64) {
+    let _ = std::process::Command::new("shutdown")
+        .args(["/s", "/t", &secs.to_string(), "/c", "SofaOS: Ausschalt-Timer"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn();
+}
+
+/// Angemeldetes Herunterfahren zurücknehmen (wartet, bis Windows es bestätigt hat)
+pub fn abort_shutdown() {
+    let _ = std::process::Command::new("shutdown").arg("/a").creation_flags(CREATE_NO_WINDOW).status();
+}
+
+/// Jetzt herunterfahren und dabei Programme schließen, die sich sträuben (Ausschalt-Timer ist abgelaufen)
+pub fn power_off_forced() {
+    let _ = std::process::Command::new("shutdown")
+        .args(["/s", "/f", "/t", "0"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn();
+}
+
 /// Medientaste senden (Spotify & Co. reagieren systemweit darauf).
 pub fn media_key(vk: VIRTUAL_KEY) {
     let mk = |flags| INPUT {
@@ -84,6 +106,14 @@ pub fn trim_memory() {
 pub fn clock() -> String {
     let t = unsafe { GetLocalTime() };
     format!("{:02}:{:02}", t.wHour, t.wMinute)
+}
+
+/// „Donnerstag, 3. Dezember“
+pub fn date() -> String {
+    const DAYS: [&str; 7] = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
+    const MONTHS: [&str; 12] = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+    let t = unsafe { GetLocalTime() };
+    format!("{}, {}. {}", DAYS[t.wDayOfWeek as usize % 7], t.wDay, MONTHS[(t.wMonth as usize + 11) % 12])
 }
 
 pub fn reg_string(sub: &str, value: &str) -> Option<String> {

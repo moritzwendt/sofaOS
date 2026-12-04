@@ -1,8 +1,13 @@
-# Build-Ausgaben (auch app\.gitignore)
-app/target/
+# ── Privat: Dokumentation und Entwürfe bleiben lokal ─────────────────────────
+# Öffentlich ist nur die README im Hauptordner. Jede andere Markdown-Datei
+# (CLAUDE.md, app/README.md, Notizen, neue Anleitungen …) wird nie veröffentlicht.
+*.md
+!/README.md
+/entwuerfe/
+/vorschau/
+.claude/
 
-# erzeugte Vorschaubilder
-vorschau/
-
+# ── Build und Vorschau ───────────────────────────────────────────────────────
+target/
 *.log
 *.bmp

@@ -1,0 +1,312 @@
+// Übergänge zwischen Ansichten und Apps (Morph) und Leben im Hintergrund (Seifenblasen).
+// Alles über echte Lage und Größe animiert – läuft damit auch im Software-Renderer („Animationen: sparsam“)
+// und in der fensterlosen Vorschau. Wie es aussieht, bestimmt das Design (Theme.motion):
+//   Schlicht – die gewählte Fläche wächst ruhig zum Bildschirm und wird zum Hintergrund; zurück schrumpft er
+//              wieder in die Fläche.
+//   Aero     – eine Seifenblase bläst sich aus der Kachel federnd auf und platzt (Ring, Tropfen, Lichtblitz);
+//              zurück sammeln sich die Tropfen zur Blase, die in die Kachel schrumpft.
+//   Orient   – Sternblende: ein achtzackiger Stern wie im Muster wächst aus der Kachel, wird von Gold zu Nachtblau
+//              und löst sich auf; zurück zieht er sich in die Kachel zusammen. Dazu läuft ein Schein über die
+//              Goldlinien des Hintergrunds (Shimmer).
+
+import { Theme, Icon, Icons, Motion, Appearance, Paint } from "theme.slint";
+
+// Rechteck auf der Bühne (1920 × 1080) mit Rundung – Herkunft bzw. Ziel eines Morphs
+export struct Place { x: length, y: length, w: length, h: length, r: length }
+
+// Liegt über allem. Rust zählt `seq` hoch, um abzuspielen (app.rs: morph); kind 1 = öffnen (Element → Bildschirm),
+// 2 = zurück (Bildschirm → Element), 3 = App (wie öffnen, in Markenfarbe; danach blendet SofaOS sich aus).
+// Bei Theme.morph-hold ist der Bildschirm bedeckt – dann wechselt Rust die Ansicht bzw. holt die App nach vorn.
+export component Morph inherits Rectangle {
+    in property <int> seq;
+    in property <int> kind;
+    in property <Place> from;
+    in property <color> tint;                   // Markenfarbe; durchsichtig = Akzent des Designs
+    in property <int> icon: -1;
+    // Zurück: geht der Fokus weiter, während der Bildschirm noch in sein Element schrumpft (die Leiste gleitet,
+    // das Element verliert den Fokus), zieht Rust die Lage nach (motion.rs: morph_follow): dx/dy verschieben,
+    // dz verkleinert (Fokus-Zoom weg), loose = das Element ist nicht mehr gewählt → der Morph gleitet mit der
+    // Leiste und löst sich dabei auf, statt mit dem alten Icon in der Mitte stehen zu bleiben.
+    in property <length> dx;
+    in property <length> dy;
+    in property <float> dz: 1;
+    in property <bool> loose;
+    property <float> t: 1;
+    property <bool> snap;
+    animate t { duration: root.snap ? 0ms : Theme.morph; easing: linear; }
+    // Lage wie die Leisten (Theme.slide, Theme.spring) – gleitet genau mit; neuer Morph: sofort zurück
+    property <length> ox;
+    property <length> oy;
+    property <float> oz: 1;
+    animate ox, oy { duration: root.snap ? 0ms : Theme.slide; easing: Theme.spring; }
+    animate oz { duration: root.snap ? 0ms : Theme.quick; easing: Theme.spring; }
+    changed dx => { root.ox = root.dx; }
+    changed dy => { root.oy = root.dy; }
+    changed dz => { root.oz = root.dz; }
+    changed seq => { root.snap = true; root.t = 0; root.ox = 0; root.oy = 0; root.oz = 1; root.snap = false; root.t = 1; }
+    out property <bool> busy: root.t < 1;      // läuft noch (Rust folgt nur solange)
+    property <float> keep: root.loose ? 0 : 1;
+    animate keep { duration: root.loose ? Theme.slide : 0ms; easing: Theme.ease; }
+    x: 0; y: 0; width: 1920px; height: 1080px;
+    visible: root.t < 1 && root.kind > 0 && root.keep > 0;
+
+    // Lage des Elements, aus dem bzw. in das der Morph geht (from, ggf. mitgeglitten)
+    property <Place> at: {
+        x: root.from.x + root.ox + root.from.w * (1 - root.oz) / 2,
+        y: root.from.y + root.oy + root.from.h * (1 - root.oz) / 2,
+        w: root.from.w * root.oz, h: root.from.h * root.oz, r: root.from.r * root.oz,
+    };
+    property <float> hold: Theme.morph-hold / Theme.morph;
+    property <bool> back: root.kind == 2;
+    property <color> brand: root.tint.alpha == 0 ? Theme.accent : root.tint;
+    property <length> cx: root.at.x + root.at.w / 2;
+    property <length> cy: root.at.y + root.at.h / 2;
+    property <bool> logo: Icons.logo(Theme.icons, root.icon);
+    property <float> icon-scale: Icons.scale(Theme.icons, root.icon);
+
+    // ---------- Schlicht ----------
+    // se: 0 = Element, 1 = ganzer Bildschirm
+    property <float> sp: root.back ? root.t / 0.72 : root.t / root.hold;
+    property <float> se: root.back ? 1 - Motion.out(root.sp) : Motion.out(root.sp);
+    if Theme.motion == 0: Rectangle {
+        x: root.at.x * (1 - root.se); y: root.at.y * (1 - root.se);
+        width: root.at.w + (1920px - root.at.w) * root.se;
+        height: root.at.h + (1080px - root.at.h) * root.se;
+        border-radius: root.at.r * (1 - root.se);
+        // hell wie die fokussierte Fläche → dunkel wie der Hintergrund (zurück umgekehrt)
+        background: Theme.focus-solid.mix(Theme.bg, 1 - Motion.out(root.se * 1.25));
+        // zurück: weich über die alte Ansicht legen statt hart abschneiden; öffnen: schon gegen Ende des Wachsens
+        // ausblenden – darunter läuft die neue Ansicht bereits ein (Theme.morph-show)
+        property <float> fade-at: root.hold * 0.75;
+        opacity: root.keep * (root.back ? Math.min(1, root.t / 0.1) * (root.t < 0.72 ? 1 : 1 - (root.t - 0.72) / 0.28)
+            : (root.t < self.fade-at ? 1 : 1 - Motion.out((root.t - self.fade-at) / (1 - self.fade-at))));
+        Icon {
+            icon: root.icon; width: 60px * (1 + 0.5 * root.se); height: self.width;
+            ink: root.brand;
+            opacity: 1 - Math.min(1, root.se * 2.2);
+        }
+    }
+
+    // ---------- Frutiger Aero ----------
+    property <length> big: root.kind == 3 ? 860px : 700px;   // Blase kurz vor dem Platzen
+    // ap: Phase der Blase (öffnen: wächst bis hold; zurück: schrumpft ab 0.28), ab: 0 = Element, 1 = große Blase
+    property <float> ap: root.back ? Math.clamp((root.t - 0.28) / 0.52, 0, 1) : Math.clamp(root.t / root.hold, 0, 1);
+    property <float> ab: root.back ? 1 - Motion.spring(root.ap) : Motion.bounce(root.ap);
+    property <float> aw: Motion.wobble(root.ap) * 0.09;
+    property <length> bw: (root.at.w + (root.big - root.at.w) * root.ab) * (1 + root.aw);
+    property <length> bh: (root.at.h + (root.big - root.at.h) * root.ab) * (1 - root.aw);
+    // 0 = Rundung des Elements, 1 = Kreis
+    property <float> round: root.back ? 1 - Motion.out((root.ap - 0.55) / 0.45) : Motion.out(root.ap * 2.5);
+    property <float> bubble-a: root.back
+        ? (root.t < 0.28 ? Math.clamp((root.t - 0.18) / 0.1, 0, 1) : root.t < 0.82 ? 1 : 1 - (root.t - 0.82) / 0.18)
+        : (root.t < root.hold ? 1 : 0);
+    // Gelee in Markenfarbe = Aussehen der fokussierten Kachel: am Anfang (öffnen) bzw. am Ende (zurück)
+    property <float> jelly-a: root.back ? Motion.out((root.ap - 0.6) / 0.4) : 1 - Motion.out(root.ap * 2.2);
+    // Platzen (öffnen: q 0 → 1) bzw. Sammeln der Tropfen (zurück: q 1 → 0)
+    property <bool> burst: root.back ? root.t < 0.3 : root.t >= root.hold;
+    property <float> q: root.back ? 1 - Math.clamp(root.t / 0.3, 0, 1) : Math.clamp((root.t - root.hold) / (1 - root.hold), 0, 1);
+
+    if Theme.motion == 1: Rectangle {
+        // Lichtblitz beim Platzen
+        Rectangle {
+            background: #FFFFFF;
+            opacity: root.burst && !root.back ? 0.16 * (1 - root.q) * (1 - root.q) : 0;
+        }
+        // Blase
+        Rectangle {
+            x: root.cx - root.bw / 2; y: root.cy - root.bh / 2; width: root.bw; height: root.bh;
+            border-radius: root.at.r + (Math.min(root.bw, root.bh) / 2 - root.at.r) * Math.clamp(root.round, 0, 1);
+            opacity: root.bubble-a * root.keep;
+            // Haut: innen klar, zum Rand hin heller und schillernd (wie die Blasen im Hintergrund).
+            // Kein Schatten: der läge unter der durchsichtigen Fläche und machte sie milchig.
+            // Kreis-Verlauf reicht bis zur Ecke des Rechtecks – der Rand der Blase liegt bei ~71 %.
+            background: @radial-gradient(circle, #FFFFFF00 0%, root.brand.with-alpha(0.05) 40%, #DDF6FF22 57%, #FFC8F03A 64%, #B4F0FF55 68.5%, #FFFFFFB0 71%);
+            border-width: 2.5px; border-color: #FFFFFFD8;
+            Rectangle {
+                border-radius: parent.border-radius;
+                background: Paint.jelly(root.brand, root.logo);
+                opacity: Math.clamp(root.jelly-a, 0, 1);
+            }
+            // Glanzlicht oben links, kleines Licht unten rechts
+            Rectangle {
+                x: parent.width * 0.17; y: parent.height * 0.09; width: parent.width * 0.4; height: parent.height * 0.22;
+                border-radius: self.height / 2;
+                background: @linear-gradient(180deg, #FFFFFFC0 0%, #FFFFFF0C 100%);
+            }
+            Rectangle {
+                x: parent.width * 0.66; y: parent.height * 0.75; width: parent.width * 0.13; height: parent.height * 0.08;
+                border-radius: self.height / 2; background: #FFFFFF66;
+            }
+            Icon {
+                icon: root.icon; width: 60px * root.icon-scale * (1 + 0.5 * root.ab); height: self.width;
+                ink: Theme.on-focus;
+                opacity: root.back ? Math.clamp(root.jelly-a, 0, 1) : 1 - Math.clamp(root.ap * 2, 0, 1);
+            }
+        }
+        // Ring der platzenden Haut
+        Rectangle {
+            property <length> d: root.big * (1 + 0.7 * Motion.out(root.q));
+            x: root.cx - self.d / 2; y: root.cy - self.d / 2; width: self.d; height: self.d; border-radius: self.d / 2;
+            border-width: 2px + 5px * (1 - root.q); border-color: #FFFFFF;
+            opacity: root.burst ? 0.85 * (1 - root.q) * root.keep : 0;
+        }
+        // Tropfen fliegen nach außen (zurück: sie kommen und bilden die Blase)
+        for k in 14: Rectangle {
+            property <angle> a: k * (360deg / 14) + 11deg;
+            property <float> v: 0.75 + 0.14 * Math.mod(k * 5, 3);
+            property <length> dist: root.big / 2 * 0.94 + 430px * self.v * Motion.out(root.q);
+            property <length> size: (11px + 6px * Math.mod(k, 3)) * (1 - 0.45 * root.q);
+            x: root.cx + self.dist * Math.cos(self.a) - self.size / 2;
+            y: root.cy + self.dist * Math.sin(self.a) - self.size / 2;
+            width: self.size; height: self.size; border-radius: self.size / 2;
+            visible: root.burst;
+            opacity: (1 - root.q) * root.keep;
+            background: #FFFFFF38; border-width: 1.5px; border-color: #FFFFFFE6;
+            Rectangle {
+                x: parent.width * 0.2; y: parent.height * 0.18; width: parent.width * 0.36; height: self.width;
+                border-radius: self.width / 2; background: #FFFFFFE0;
+            }
+        }
+    }
+
+    // ---------- Orient ----------
+    // Außenradius des Sterns, wenn er am größten ist. Ohne Grafikkarte kleiner: der Software-Renderer rastert die
+    // ganze Fläche des Pfads in jedem Bild.
+    property <length> star-big: Appearance.gpu ? 1200px : 860px;
+    property <length> star-from: Math.max(root.at.w, root.at.h) * 0.6;
+    // op: 0 = Element, 1 = groß (ohne Überschwingen; öffnen wächst sofort nach dem Tastendruck los)
+    property <float> op: root.back ? 1 - Motion.flow(Math.clamp((root.t - 0.06) / 0.64, 0, 1))
+        : Motion.glide(Math.clamp(root.t / (root.hold * 1.3), 0, 1));
+    property <length> star-r: root.star-from + (root.star-big - root.star-from) * root.op;
+    property <float> star-a: root.back
+        ? Math.clamp(root.t / 0.06, 0, 1) * (root.t < 0.78 ? 1 : 1 - Motion.flow((root.t - 0.78) / 0.22))
+        : (root.t < root.hold ? 1 : 1 - Motion.flow((root.t - root.hold) / (1 - root.hold)));
+
+    if Theme.motion == 2: Rectangle {
+        opacity: root.star-a * root.keep;
+        // Stern: Umriss zweier verschränkter Quadrate (Raster 200, Mitte 100)
+        Path {
+            x: root.cx - root.star-r; y: root.cy - root.star-r; width: 2 * root.star-r; height: 2 * root.star-r;
+            viewbox-x: 0; viewbox-y: 0; viewbox-width: 200; viewbox-height: 200;
+            commands: "M 200 100 L 170.71 129.29 L 170.71 170.71 L 129.29 170.71 L 100 200 L 70.71 170.71 L 29.29 170.71 L 29.29 129.29 L 0 100 L 29.29 70.71 L 29.29 29.29 L 70.71 29.29 L 100 0 L 129.29 29.29 L 170.71 29.29 L 170.71 70.71 Z";
+            // Gold wie die fokussierte Kachel → Nachtblau, zum Ende leicht durchscheinend
+            fill: Theme.focus-solid.mix(Theme.bg, 1 - Motion.flow(Math.min(1, root.op * 1.6))).with-alpha(1 - 0.2 * root.op);
+            stroke: #EBCB86; stroke-width: 3px;
+        }
+        // innen die beiden Quadrate als feine Linien (nur mit Grafikkarte, s. o.)
+        if Appearance.gpu: Path {
+            x: root.cx - root.star-r; y: root.cy - root.star-r; width: 2 * root.star-r; height: 2 * root.star-r;
+            viewbox-x: 0; viewbox-y: 0; viewbox-width: 200; viewbox-height: 200;
+            commands: "M 29.29 29.29 L 170.71 29.29 L 170.71 170.71 L 29.29 170.71 Z M 100 0 L 200 100 L 100 200 L 0 100 Z";
+            stroke: #EBCB8670; stroke-width: 1.5px;
+            opacity: root.op;
+        }
+        Icon {
+            icon: root.icon; width: 60px * root.icon-scale * (1 + 0.6 * root.op); height: self.width;
+            x: root.cx - self.width / 2; y: root.cy - self.height / 2;
+            ink: Theme.on-focus;
+            opacity: 1 - Math.min(1, root.op * 2.2);
+        }
+    }
+}
+
+// Aufsteigende Seifenblasen (Frutiger Aero). Nur bei „Animationen: voll“ und solange SofaOS sichtbar
+// (app.slint: Appearance.lively) – animation-tick() zeichnet sonst jedes Bild neu.
+// Zwei Bahnen am Rand (x 40–118 und 1796–1876): dort steht fast nie etwas (Leiste: ab drei Plätzen Abstand
+// unsichtbar); oben blenden sie vor Titel und Uhr aus. Reicht eine Ansicht bis an den Rand (Einstellungen,
+// voller Umschalter, Rad-Tastatur rechts), blendet app.slint die betroffene Seite aus (left/right).
+export component Bubbles inherits Rectangle {
+    x: 0; y: 0; width: 1920px; height: 1080px;
+    in property <bool> left: true;
+    in property <bool> right: true;
+    property <float> lf: root.left ? 1 : 0;
+    property <float> rf: root.right ? 1 : 0;
+    animate lf, rf { duration: 450ms; easing: ease-in-out; }
+    property <duration> now: animation-tick();
+    for b in [
+        { x: 66px, size: 44px, period: 21s, phase: 0.05, sway: 18px },
+        { x: 118px, size: 24px, period: 15s, phase: 0.55, sway: 12px },
+        { x: 40px, size: 30px, period: 17s, phase: 0.32, sway: 14px },
+        { x: 104px, size: 62px, period: 27s, phase: 0.78, sway: 22px },
+        { x: 1842px, size: 50px, period: 23s, phase: 0.18, sway: 20px },
+        { x: 1796px, size: 26px, period: 16s, phase: 0.66, sway: 12px },
+        { x: 1876px, size: 34px, period: 19s, phase: 0.42, sway: 16px },
+        { x: 1812px, size: 66px, period: 29s, phase: 0.9, sway: 24px },
+    ]: Rectangle {
+        // p: 0 = unter dem Bildschirm, 1 = darüber
+        property <float> p: Math.mod(root.now / b.period + b.phase, 1.0);
+        x: b.x + b.sway * Math.sin(self.p * 2.2turn + b.phase * 1turn) - b.size / 2;
+        y: 1130px - self.p * 1320px;
+        width: b.size; height: b.size; border-radius: b.size / 2;
+        // unten weich herein, oben (vor Uhr und Status) wieder hinaus
+        opacity: 0.85 * Math.clamp(self.p / 0.1, 0, 1) * Math.clamp((0.72 - self.p) / 0.14, 0, 1)
+            * (b.x < 960px ? root.lf : root.rf);
+        background: @radial-gradient(circle, #FFFFFF00 0%, #DDF6FF14 62%, #FFE4F866 100%);
+        border-width: 1.5px; border-color: #FFFFFFC8;
+        Rectangle {
+            x: parent.width * 0.18; y: parent.height * 0.12; width: parent.width * 0.38; height: parent.height * 0.22;
+            border-radius: self.height / 2;
+            background: @linear-gradient(180deg, #FFFFFFD0 0%, #FFFFFF10 100%);
+        }
+        Rectangle {
+            x: parent.width * 0.66; y: parent.height * 0.72; width: parent.width * 0.14; height: self.width;
+            border-radius: self.width / 2; background: #FFFFFF70;
+        }
+    }
+}
+
+// Ausschnitt des Leuchtbilds (Theme.shine) – oder eines anderen bühnengroßen Bilds – an seiner Stelle auf der
+// Bühne. Nur rechteckig: das schneidet jeder Renderer billig zu (runde Ausschnitte brauchten mit Grafikkarte je ein
+// eigenes Zwischenbild). Die Eltern müssen bei (0, 0) liegen.
+// Durchsichtigkeit nur über `alpha` (wirkt direkt auf das Bild): `opacity` auf Lit oder einem Elternteil mit
+// mehreren Kindern zeichnet in jedem Bild erst eine Zwischenebene – bei laufendem Licht 60-mal je Sekunde.
+export component Lit inherits Rectangle {
+    in property <image> source: Theme.shine;
+    in property <float> alpha: 1;
+    clip: true;
+    Image { x: -root.x; y: -root.y; width: 1920px; height: 1080px; source: root.source; image-fit: fill; opacity: root.alpha; }
+}
+
+// Orient: Licht auf den Goldlinien des Musters (Theme.shine: nur die Linien, hell, sonst durchsichtig).
+// Beim Öffnen läuft ein Lichtrahmen aus dem gewählten Element über das Muster und verglimmt; bei
+// „Animationen: voll“ zieht außerdem ab und zu ein breiter Lichtstreifen langsam darüber.
+// Liegt im Hintergrund unter den Ansichten (app.slint).
+export component Shimmer inherits Rectangle {
+    in property <int> seq;                      // = Morph: hochgezählt → Lichtrahmen (nicht beim Zurück)
+    in property <int> kind;
+    in property <Place> from;
+    x: 0; y: 0; width: 1920px; height: 1080px;
+    property <float> t: 1;
+    property <bool> snap;
+    animate t { duration: root.snap ? 0ms : 1500ms; easing: linear; }
+    changed seq => { if root.kind != 2 { root.snap = true; root.t = 0; root.snap = false; root.t = 1; } }
+    property <length> cx: root.from.x + root.from.w / 2;
+    property <length> cy: root.from.y + root.from.h / 2;
+    // Rahmen: halbe Seitenlänge seiner Mitte; weich durch zwei Rahmen (breit und schwach, schmal und hell)
+    property <length> half: root.from.w / 2 + 1400px * Motion.out(root.t);
+    property <float> pa: root.t >= 1 ? 0 : (1 - Motion.flow(root.t)) * Math.clamp(root.t * 10, 0, 1);
+
+    // die vier Seiten eines Rahmens überlappen sich nicht → Durchsichtigkeit je Stück statt für den ganzen Rahmen
+    for k in 2: Rectangle {
+        x: 0; y: 0; width: 1920px; height: 1080px;
+        visible: root.pa > 0.004;
+        property <float> a: root.pa * (k == 0 ? 0.5 : 0.6);
+        property <length> o: root.half + (k == 0 ? 90px : 32px);                 // außen
+        property <length> i: Math.max(0px, root.half - (k == 0 ? 90px : 32px));  // innen
+        Lit { x: root.cx - parent.o; y: root.cy - parent.o; width: 2 * parent.o; height: parent.o - parent.i; alpha: parent.a; }
+        Lit { x: root.cx - parent.o; y: root.cy + parent.i; width: 2 * parent.o; height: parent.o - parent.i; alpha: parent.a; }
+        Lit { x: root.cx - parent.o; y: root.cy - parent.i; width: parent.o - parent.i; height: 2 * parent.i; alpha: parent.a; }
+        Lit { x: root.cx + parent.i; y: root.cy - parent.i; width: parent.o - parent.i; height: 2 * parent.i; alpha: parent.a; }
+    }
+    // Lichtstreifen: alle 34 s zieht er in 26 s von links nach rechts, weich durch drei Breiten
+    if Appearance.lively: Rectangle {
+        x: 0; y: 0; width: 1920px; height: 1080px;
+        property <float> p: Math.mod(animation-tick() / 34s, 1.0) / 0.76;
+        property <length> sx: -300px + 2520px * self.p;
+        visible: self.p < 1;
+        for k in 3: Lit {
+            x: parent.sx - self.width / 2; y: 0; width: 440px * (1 - 0.3 * k); height: 1080px;
+            alpha: 0.16;
+        }
+    }
+}

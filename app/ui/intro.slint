@@ -1,0 +1,540 @@
+// Startanimation: läuft einmal beim Start von SofaOS (und im Design-Menü mit △ zum Ansehen). Jedes Design hat seine
+// eigene (Theme.intro-style); alle enden in der Ansicht darunter, die ab Theme.intro-reveal einläuft (Rust:
+// enter-delay, intro.rs). Eine lineare Uhr `ms` (0 … Theme.intro-time) treibt alles, die Abschnitte stehen in
+// Millisekunden darin (Motion.part). Am Ende ist alles durchsichtig – auch wenn Rust die Animation nicht wegräumt.
+// Wie überall nur echte Lage, Größe und Deckkraft: sieht in beiden Renderern und in der Vorschau gleich aus.
+//
+//   0 Schlicht – Lichtfunken stürzen aus allen Richtungen in die Mitte, Aufblitzen mit Lichtstreif und Druckwelle;
+//                daraus entsteht der Punkt des Logos, der Ring zeichnet sich um ihn, ein Glanz, „SofaOS“ zieht sich
+//                zusammen. Dann weitet sich der Ring wie eine Blende und gibt den Startbildschirm frei.
+//   1 Aero     – vier Glas-Kugeln (Himmelblau, Grün, Sonnengelb, Violett) kreisen mit Lichtschweif auf einer
+//                schrägen Bahn herein und verschmelzen in einem Blitz zu einer Seifenblase mit dem Logo; „SofaOS“
+//                federt herein, die Blase holt Luft, wabbelt und platzt – dahinter Himmel und Wiese.
+//   2 Orient   – ein goldener Punkt glimmt, zwei Lichtspitzen zeichnen den achtzackigen Stern (von oben nach unten,
+//                spiegelgleich), er füllt sich mit Gold; ein Lichtrahmen läuft nach außen und enthüllt das Muster;
+//                der Stern sinkt in die gewählte Kachel (bzw. löst sich auf, wenn es keine gibt).
+//
+// Ohne Grafikkarte nimmt der Software-Renderer alles mit; groß sind nur rechteckige Flächen und ein Kreisring
+// (Abdeckung mit Loch), die Pfade bleiben klein.
+
+import { Theme, Icon, Motion } from "theme.slint";
+import { Place, Lit } from "motion.slint";
+
+// „SofaOS“ Buchstabe für Buchstabe: gestaffelt, mit der Kurve des Designs; der Abstand zieht sich dabei zusammen
+component Word inherits Rectangle {
+    in property <float> ms;
+    in property <float> start;              // erster Buchstabe (ms)
+    in property <float> step: 55;           // Abstand der Buchstaben (ms)
+    in property <float> len: 500;           // Dauer je Buchstabe (ms)
+    in property <float> leave: 100000;      // ab hier blendet das Wort aus (ms)
+    in property <float> leave-len: 260;
+    in property <length> rise: 18px;
+    in property <length> spread-from: 30px; // Buchstabenabstand am Anfang …
+    in property <length> spread-to: 8px;    // … und am Ende
+    in property <float> spread-len: 900;
+    in property <color> ink: Theme.fg;
+    in property <int> weight: 300;
+    property <[string]> letters: ["S", "o", "f", "a", "O", "S"];
+    x: 0; width: 1920px; height: 96px;
+    opacity: 1 - Motion.part(root.ms, root.leave, root.leave-len);
+    visible: root.ms > root.start && self.opacity > 0;
+    HorizontalLayout {
+        x: (1920px - self.width) / 2; y: 0; width: self.preferred-width; height: root.height;
+        spacing: root.spread-from + (root.spread-to - root.spread-from) * Motion.out(Motion.part(root.ms, root.start, root.spread-len));
+        for c[i] in root.letters: Rectangle {
+            property <float> a: Motion.part(root.ms, root.start + i * root.step, root.len);
+            width: txt.preferred-width;
+            txt := Text {
+                x: 0; width: parent.width; height: self.preferred-height;
+                y: (1 - Theme.curve(parent.a)) * root.rise;
+                text: c; color: root.ink; font-size: Theme.hero; font-weight: root.weight;
+                opacity: Math.min(1, parent.a * 2);
+            }
+        }
+    }
+}
+
+export component Intro inherits Rectangle {
+    in property <bool> run;                 // Uhr läuft (vorher steht das erste Bild: nur die Abdeckung)
+    in property <bool> skip;                // Taste gedrückt: schnell ausblenden
+    in property <Place> to;                 // Orient: hier landet der Stern (fokussierte Kachel); w = 0 → keine
+    in property <int> icon: -1;             // Icon dieser Kachel
+    x: 0; y: 0; width: 1920px; height: 1080px;
+
+    property <float> t: 0;
+    animate t { duration: Theme.intro-time; easing: linear; }
+    init => { if root.run { root.t = 1; } }
+    changed run => { if root.run { root.t = 1; } }
+    property <float> ms: root.t * Theme.intro-time / 1ms;
+    property <float> gone: root.skip ? 1 : 0;
+    animate gone { duration: 280ms; easing: Theme.ease; }
+    opacity: 1 - root.gone;
+    visible: root.gone < 1;
+
+    // Mitte des Logos (etwas über der Bildmitte, darunter steht der Schriftzug)
+    property <length> cx: 960px;
+    property <length> cy: 470px;
+
+    // Lage auf einer Kreisbahn um die Mitte (Aero: schräg gesehen, unten = vorn). Für Kugel und Schweif.
+    pure function orbit-x(a0: angle, r0: length, q: float) -> length {
+        return root.cx + r0 * (1 - Math.pow(q, 1.3)) * Math.cos(a0 + 1.3turn * Math.pow(q, 1.5));
+    }
+    pure function orbit-y(a0: angle, r0: length, q: float) -> length {
+        return root.cy + r0 * (1 - Math.pow(q, 1.3)) * Math.sin(a0 + 1.3turn * Math.pow(q, 1.5)) * 0.5;
+    }
+    // Größe nach Tiefe: vorn größer
+    pure function orbit-z(a0: angle, q: float) -> float {
+        return 0.78 + 0.34 * (0.5 + 0.5 * Math.sin(a0 + 1.3turn * Math.pow(q, 1.5)));
+    }
+
+    // ================================ 0 · Schlicht ================================
+    if Theme.intro-style == 0: sl := Rectangle {
+        x: 0; y: 0; width: 1920px; height: 1080px;
+        property <float> ms: root.ms;
+        // Blende: der Ring weitet sich (immer schneller) und gibt den Startbildschirm frei
+        property <float> iris: Motion.part(self.ms, 2300, 650);
+        property <length> ir: 75px + 1250px * self.iris * self.iris;      // Mittellinie des Rings
+        property <length> sw: self.iris > 0 ? 1.5px + 15px * Math.pow(1 - self.iris, 1.5) : 16.5px;
+        property <length> hole: self.iris > 0 ? self.ir - self.sw / 2 : 0px;
+        property <float> rp: Motion.out(Motion.part(self.ms, 1060, 560));  // Ring zeichnet sich
+        property <angle> phi: 359deg * self.rp;
+        property <float> dot: Motion.out(Motion.part(self.ms, 975, 380)) * (1 - Motion.out(Motion.part(self.ms, 2300, 380)));
+
+        // Abdeckung in der Hintergrundfarbe: ein Kreisring, dessen Loch mit der Blende wächst (so breit, dass er
+        // den Bildschirm sicher bedeckt – vor der Blende ist das Loch zu)
+        Rectangle {
+            property <length> band: 1400px;
+            visible: sl.hole < 1160px;
+            x: root.cx - sl.hole - self.band; y: root.cy - sl.hole - self.band;
+            width: 2 * (sl.hole + self.band); height: self.width; border-radius: self.width / 2;
+            border-width: self.band; border-color: Theme.bg;
+        }
+        // Licht in der Mitte: wächst, während die Funken kommen, blitzt auf und klingt ab
+        Rectangle {
+            property <float> m: sl.ms;
+            property <length> d: 640px;
+            x: root.cx - self.d / 2; y: root.cy - self.d / 2; width: self.d; height: self.d;
+            background: @radial-gradient(circle, #FFFFFF 0%, #FFFFFF40 22%, #FFFFFF00 70%);
+            opacity: (self.m < 1000 ? 0.14 * Math.pow(Motion.part(self.m, 300, 700), 2)
+                : self.m < 1080 ? 0.14 + 0.3 * Motion.part(self.m, 1000, 80)
+                : 0.44 - 0.34 * Motion.out(Motion.part(self.m, 1080, 900))) * (1 - Motion.part(self.m, 2300, 400));
+        }
+        // Funken: stürzen beschleunigt in die Mitte; der Schweif (Linie vom Kopf zurück) wird mit dem Tempo länger
+        for k in 36: mo := Rectangle {
+            x: 0; y: 0; width: 1920px; height: 1080px;
+            property <float> f1: Math.mod(k * 0.618034, 1.0);
+            property <float> f2: Math.mod(k * 0.381966 + 0.27, 1.0);
+            property <angle> a: k * 137.508deg;
+            property <length> r0: 560px + 480px * self.f1;
+            property <float> dur: 640 + 300 * self.f2;
+            property <float> p: Motion.part(sl.ms, 1000 - 50 * self.f1 - self.dur, self.dur);
+            property <length> s: 3px + 3px * self.f2;
+            property <length> rh: self.r0 * (1 - Math.pow(self.p, 2.6));
+            property <length> rt: self.r0 * (1 - Math.pow(Math.max(0, self.p - 0.07), 2.6));
+            property <length> hx: root.cx + self.rh * Math.sin(self.a);
+            property <length> hy: root.cy - self.rh * Math.cos(self.a);
+            property <length> tx: root.cx + self.rt * Math.sin(self.a);
+            property <length> ty: root.cy - self.rt * Math.cos(self.a);
+            property <float> fade: Math.min(1, self.p * 5) * Math.min(1, self.rh / 40px);
+            visible: self.p > 0 && self.p < 1;
+            st := Path {
+                x: Math.min(mo.hx, mo.tx) - mo.s; y: Math.min(mo.hy, mo.ty) - mo.s;
+                width: Math.abs(mo.hx - mo.tx) + 2 * mo.s; height: Math.abs(mo.hy - mo.ty) + 2 * mo.s;
+                viewbox-x: 0; viewbox-y: 0; viewbox-width: self.width / 1px; viewbox-height: self.height / 1px;
+                stroke: #FFFFFF; stroke-width: mo.s * 0.7; stroke-line-cap: round; fill: transparent;
+                opacity: 0.45 * mo.fade;
+                MoveTo { x: (mo.tx - st.x) / 1px; y: (mo.ty - st.y) / 1px; }
+                LineTo { x: (mo.hx - st.x) / 1px; y: (mo.hy - st.y) / 1px; }
+            }
+            Rectangle {
+                property <length> d: mo.s * 4;
+                x: mo.hx - self.d / 2; y: mo.hy - self.d / 2; width: self.d; height: self.d;
+                background: @radial-gradient(circle, #FFFFFF80 0%, #FFFFFF00 70%);
+                opacity: mo.fade;
+            }
+            Rectangle {
+                x: mo.hx - mo.s / 2; y: mo.hy - mo.s / 2; width: mo.s; height: mo.s; border-radius: mo.s / 2;
+                background: #FFFFFF; opacity: mo.fade;
+            }
+        }
+        // Aufprall: Druckwelle und waagerechter Lichtstreif
+        Rectangle {
+            property <float> q: Motion.part(sl.ms, 1000, 760);
+            property <length> d: 60px + 1500px * Motion.out(self.q);
+            visible: self.q > 0 && self.q < 1;
+            x: root.cx - self.d / 2; y: root.cy - self.d / 2; width: self.d; height: self.d; border-radius: self.d / 2;
+            border-width: 1.5px + 3px * (1 - self.q); border-color: #FFFFFF;
+            opacity: 0.55 * (1 - self.q);
+        }
+        for k in 2: Rectangle {
+            property <float> q: Motion.part(sl.ms, 990, 820);
+            property <length> w: (k == 0 ? 1800px : 1100px) * Motion.out(Math.min(1, self.q * 3));
+            property <length> h: k == 0 ? 2px : 9px;
+            visible: self.q > 0 && self.q < 1;
+            x: root.cx - self.w / 2; y: root.cy - self.h / 2; width: self.w; height: self.h;
+            background: @linear-gradient(90deg, #FFFFFF00 0%, #FFFFFF 50%, #FFFFFF00 100%);
+            opacity: (k == 0 ? 0.9 : 0.22) * (1 - Motion.out(self.q));
+        }
+        // Logo: Punkt, Ring (zeichnet sich im Uhrzeigersinn, Lichtpunkt an der Spitze), dann fester Ring
+        Rectangle {
+            property <length> d: 62px * sl.dot;
+            x: root.cx - self.d / 2; y: root.cy - self.d / 2; width: self.d; height: self.d; border-radius: self.d / 2;
+            background: Theme.fg;
+        }
+        Path {
+            x: root.cx - 100px; y: root.cy - 100px; width: 200px; height: 200px;
+            viewbox-x: 0; viewbox-y: 0; viewbox-width: 200; viewbox-height: 200;
+            visible: sl.rp > 0.004 && sl.rp < 1;
+            stroke: Theme.fg; stroke-width: 16.5px; stroke-line-cap: round; fill: transparent;
+            MoveTo { x: 100; y: 25; }
+            ArcTo {
+                x: 100 + 75 * Math.sin(sl.phi); y: 100 - 75 * Math.cos(sl.phi);
+                radius-x: 75; radius-y: 75; large-arc: sl.phi > 180deg; sweep: true;
+            }
+        }
+        Rectangle {
+            property <length> d: 96px;
+            x: root.cx + 75px * Math.sin(sl.phi) - self.d / 2; y: root.cy - 75px * Math.cos(sl.phi) - self.d / 2;
+            width: self.d; height: self.d;
+            background: @radial-gradient(circle, #FFFFFFC0 0%, #FFFFFF30 28%, #FFFFFF00 70%);
+            opacity: sl.rp > 0 ? 1 - Math.pow(sl.rp, 4) : 0;
+        }
+        Rectangle {
+            property <length> rr: sl.ir + sl.sw / 2;   // Außenradius
+            visible: sl.rp >= 1 && sl.iris < 1;
+            x: root.cx - self.rr; y: root.cy - self.rr; width: 2 * self.rr; height: 2 * self.rr; border-radius: self.rr;
+            border-width: sl.sw; border-color: Theme.fg;
+            opacity: 1 - Math.pow(sl.iris, 1.6);
+        }
+        // Glanz: ein Stern aus Licht oben rechts am Ring
+        Rectangle {
+            property <float> q: Motion.part(sl.ms, 1680, 440);
+            property <float> g: Math.sin(self.q * 180deg);
+            property <length> l: 96px * self.g;
+            property <length> gx: root.cx + 59px;
+            property <length> gy: root.cy - 59px;
+            visible: self.q > 0 && self.q < 1;
+            x: 0; y: 0; width: 1920px; height: 1080px;
+            Rectangle {
+                property <length> d: 64px * parent.g;
+                x: parent.gx - self.d / 2; y: parent.gy - self.d / 2; width: self.d; height: self.d;
+                background: @radial-gradient(circle, #FFFFFFA0 0%, #FFFFFF00 70%);
+            }
+            Rectangle {
+                x: parent.gx - parent.l / 2; y: parent.gy - 1.5px; width: parent.l; height: 3px;
+                background: @linear-gradient(90deg, #FFFFFF00 0%, #FFFFFF 50%, #FFFFFF00 100%);
+            }
+            Rectangle {
+                x: parent.gx - 1.5px; y: parent.gy - parent.l / 2; width: 3px; height: parent.l;
+                background: @linear-gradient(180deg, #FFFFFF00 0%, #FFFFFF 50%, #FFFFFF00 100%);
+            }
+        }
+        Word {
+            y: 598px; ms: sl.ms; start: 1480; step: 55; len: 520; leave: 2120; leave-len: 260;
+            rise: 18px; spread-from: 34px; spread-to: 10px; spread-len: 1000; ink: Theme.fg; weight: 300;
+        }
+    }
+
+    // ================================ 1 · Frutiger Aero ================================
+    if Theme.intro-style == 1: ae := Rectangle {
+        x: 0; y: 0; width: 1920px; height: 1080px;
+        property <float> ms: root.ms;
+        property <float> p: Motion.part(self.ms, 100, 1400);             // Kugeln kreisen herein (bei 1500 vereint)
+        property <float> bp: Motion.part(self.ms, 1500, 650);            // Blase bläst sich auf
+        property <float> breath: 0.05 * Motion.flow(Motion.part(self.ms, 2150, 380));
+        property <float> wob: 0.1 * Motion.wobble(Motion.part(self.ms, 2380, 270));
+        property <length> bd: 300px * Motion.bounce(self.bp) * (1 + self.breath);
+        property <bool> popped: self.ms >= 2650;
+        property <float> q: Motion.part(self.ms, 2650, 560);             // Platzen
+
+        // Abdeckung: Abendblau mit hellerer Mitte, geht beim Platzen weg
+        Rectangle {
+            background: @radial-gradient(circle, #1A64C4 0%, #0B3C86 32%, #041A40 71%);
+            opacity: 1 - Motion.out(Motion.part(ae.ms, 2650, 420));
+        }
+        // Licht in der Mitte: wächst mit den Kugeln, Blitz beim Verschmelzen
+        Rectangle {
+            property <float> m: ae.ms;
+            property <length> d: 760px;
+            x: root.cx - self.d / 2; y: root.cy - self.d / 2; width: self.d; height: self.d;
+            background: @radial-gradient(circle, #DDF7FF 0%, #7FD8FF66 22%, #3AA8FF00 70%);
+            opacity: self.m < 1500 ? 0.5 * Math.pow(ae.p, 3)
+                : self.m < 1580 ? 0.5 + 0.5 * Motion.part(self.m, 1500, 80)
+                : (1 - 0.68 * Motion.out(Motion.part(self.m, 1580, 700))) * (1 - Motion.out(Motion.part(self.m, 2650, 350)));
+        }
+        // vier Glas-Kugeln mit Lichtschweif
+        for k in 4: orb := Rectangle {
+            x: 0; y: 0; width: 1920px; height: 1080px;
+            property <color> c: k == 0 ? #3AA8FF : k == 1 ? #5FD94A : k == 2 ? #FFB43C : #A47BFF;
+            property <angle> a0: k * 90deg + 25deg;
+            property <length> r0: 780px + 50px * Math.mod(k, 2);
+            visible: ae.p > 0 && ae.p < 1;
+            // Schweif: frühere Lagen derselben Bahn, die ältesten zuerst (darunter), kleiner und blasser
+            for j in 7: Rectangle {
+                property <float> q: Math.max(0, ae.p - (7 - j) * 0.02);
+                property <length> d: 44px * root.orbit-z(orb.a0, self.q) * (0.4 + 0.08 * j);
+                x: root.orbit-x(orb.a0, orb.r0, self.q) - self.d / 2;
+                y: root.orbit-y(orb.a0, orb.r0, self.q) - self.d / 2;
+                width: self.d; height: self.d;
+                background: @radial-gradient(circle, orb.c.mix(#FFFFFF, 0.6) 0%, orb.c.with-alpha(0.5) 35%, orb.c.with-alpha(0) 70%);
+                opacity: (0.15 + 0.11 * j) * Math.min(1, ae.p * 6);
+            }
+            Rectangle {   // Schein
+                property <length> d: 150px * root.orbit-z(orb.a0, ae.p);
+                x: root.orbit-x(orb.a0, orb.r0, ae.p) - self.d / 2;
+                y: root.orbit-y(orb.a0, orb.r0, ae.p) - self.d / 2;
+                width: self.d; height: self.d;
+                background: @radial-gradient(circle, orb.c.with-alpha(0.55) 0%, orb.c.with-alpha(0.16) 30%, orb.c.with-alpha(0) 70%);
+                opacity: Math.min(1, ae.p * 6);
+            }
+            Rectangle {   // Kugel: Glas in der Farbe, Glanzlicht oben links
+                property <length> d: 46px * root.orbit-z(orb.a0, ae.p);
+                x: root.orbit-x(orb.a0, orb.r0, ae.p) - self.d / 2;
+                y: root.orbit-y(orb.a0, orb.r0, ae.p) - self.d / 2;
+                width: self.d; height: self.d; border-radius: self.d / 2;
+                background: @radial-gradient(circle, orb.c.mix(#FFFFFF, 0.45) 0%, orb.c 42%, orb.c.darker(0.35) 71%);
+                border-width: 1.5px; border-color: #FFFFFFB0;
+                opacity: Math.min(1, ae.p * 6);
+                Rectangle {
+                    x: parent.width * 0.2; y: parent.height * 0.1; width: parent.width * 0.48; height: parent.height * 0.3;
+                    border-radius: self.height / 2;
+                    background: @linear-gradient(180deg, #FFFFFFD0 0%, #FFFFFF10 100%);
+                }
+            }
+        }
+        // Verschmelzen: Lichtring läuft hinaus
+        Rectangle {
+            property <float> q: Motion.part(ae.ms, 1500, 800);
+            property <length> d: 60px + 1000px * Motion.out(self.q);
+            visible: self.q > 0 && self.q < 1;
+            x: root.cx - self.d / 2; y: root.cy - self.d / 2; width: self.d; height: self.d; border-radius: self.d / 2;
+            border-width: 2px + 4px * (1 - self.q); border-color: #CFF4FF;
+            opacity: 0.7 * (1 - self.q);
+        }
+        // aufsteigende kleine Blasen an den Seiten
+        for b in [
+            { x: 210px, size: 34px, start: 1350, dur: 2000, sway: 16px },
+            { x: 330px, size: 18px, start: 1700, dur: 1700, sway: 10px },
+            { x: 140px, size: 22px, start: 2100, dur: 1500, sway: 12px },
+            { x: 460px, size: 14px, start: 2400, dur: 1200, sway: 8px },
+            { x: 1690px, size: 40px, start: 1450, dur: 2100, sway: 18px },
+            { x: 1580px, size: 20px, start: 1850, dur: 1600, sway: 10px },
+            { x: 1800px, size: 26px, start: 2250, dur: 1300, sway: 14px },
+            { x: 1450px, size: 16px, start: 2500, dur: 1100, sway: 8px },
+        ]: Rectangle {
+            property <float> p: Motion.part(ae.ms, b.start, b.dur);
+            visible: self.p > 0 && self.p < 1;
+            x: b.x + b.sway * Math.sin(self.p * 1.6turn) - b.size / 2;
+            y: 1100px - self.p * 820px;
+            width: b.size; height: b.size; border-radius: b.size / 2;
+            opacity: 0.85 * Math.min(1, self.p * 6) * Math.min(1, (1 - self.p) * 4);
+            background: @radial-gradient(circle, #FFFFFF00 0%, #DDF6FF14 62%, #FFE4F866 100%);
+            border-width: 1.5px; border-color: #FFFFFFC8;
+            Rectangle {
+                x: parent.width * 0.18; y: parent.height * 0.12; width: parent.width * 0.38; height: parent.height * 0.22;
+                border-radius: self.height / 2;
+                background: @linear-gradient(180deg, #FFFFFFD0 0%, #FFFFFF10 100%);
+            }
+        }
+        // Seifenblase mit dem Logo (Haut wie beim Morph: innen klar, am Rand schillernd)
+        Rectangle {
+            property <length> w: ae.bd * (1 + ae.wob);
+            property <length> h: ae.bd * (1 - ae.wob);
+            visible: ae.bp > 0 && !ae.popped;
+            x: root.cx - self.w / 2; y: root.cy - self.h / 2; width: self.w; height: self.h;
+            border-radius: Math.min(self.w, self.h) / 2;
+            background: @radial-gradient(circle, #9FE4FF26 0%, #7FD8FF10 40%, #DDF6FF22 57%, #FFC8F03A 64%, #B4F0FF55 68.5%, #FFFFFFB0 71%);
+            border-width: 2.5px; border-color: #FFFFFFD8;
+            Rectangle {   // Licht der verschmolzenen Kugeln
+                background: @radial-gradient(circle, #CFF4FFA0 0%, #6CCBFF30 32%, #6CCBFF00 62%);
+                opacity: 1 - 0.5 * Motion.part(ae.ms, 1600, 600);
+            }
+            Rectangle {
+                x: parent.width * 0.17; y: parent.height * 0.09; width: parent.width * 0.4; height: parent.height * 0.22;
+                border-radius: self.height / 2;
+                background: @linear-gradient(180deg, #FFFFFFC0 0%, #FFFFFF0C 100%);
+            }
+            Rectangle {
+                x: parent.width * 0.66; y: parent.height * 0.75; width: parent.width * 0.13; height: parent.height * 0.08;
+                border-radius: self.height / 2; background: #FFFFFF66;
+            }
+            Icon {
+                icon: 25; width: 128px * Math.min(1.1, ae.bd / 300px); height: self.width;
+                opacity: Motion.part(ae.ms, 1640, 360);
+            }
+        }
+        Word {
+            y: 646px; ms: ae.ms; start: 1760; step: 60; len: 520; leave: 2520; leave-len: 160;
+            rise: 34px; spread-from: 22px; spread-to: 6px; spread-len: 700; ink: #FFFFFF; weight: 600;
+        }
+        // Platzen: Lichtblitz, Ring der Haut, Tropfen fliegen hinaus
+        Rectangle {
+            background: #FFFFFF;
+            visible: ae.popped && ae.q < 1;
+            opacity: 0.3 * (1 - ae.q) * (1 - ae.q);
+        }
+        Rectangle {
+            property <length> d: 316px * (1 + 0.8 * Motion.out(ae.q));
+            visible: ae.popped && ae.q < 1;
+            x: root.cx - self.d / 2; y: root.cy - self.d / 2; width: self.d; height: self.d; border-radius: self.d / 2;
+            border-width: 2px + 5px * (1 - ae.q); border-color: #FFFFFF;
+            opacity: 0.9 * (1 - ae.q);
+        }
+        for k in 16: Rectangle {
+            property <angle> a: k * (360deg / 16) + 7deg;
+            property <float> v: 0.7 + 0.15 * Math.mod(k * 5, 3);
+            property <length> dist: 150px + 420px * self.v * Motion.out(ae.q);
+            property <length> size: (12px + 6px * Math.mod(k, 3)) * (1 - 0.45 * ae.q);
+            visible: ae.popped && ae.q < 1;
+            x: root.cx + self.dist * Math.cos(self.a) - self.size / 2;
+            y: root.cy + self.dist * Math.sin(self.a) - self.size / 2;
+            width: self.size; height: self.size; border-radius: self.size / 2;
+            opacity: 1 - ae.q;
+            background: #FFFFFF38; border-width: 1.5px; border-color: #FFFFFFE6;
+            Rectangle {
+                x: parent.width * 0.2; y: parent.height * 0.18; width: parent.width * 0.36; height: self.width;
+                border-radius: self.width / 2; background: #FFFFFFE0;
+            }
+        }
+    }
+
+    // ================================ 2 · Orient ================================
+    if Theme.intro-style == 2: or := Rectangle {
+        x: 0; y: 0; width: 1920px; height: 1080px;
+        property <float> ms: root.ms;
+        property <length> rad: 130px;   // Außenradius des Sterns
+        // Muster wird von der Mitte aus enthüllt (Quadrat wie das Raster des Musters), Lichtrahmen an der Kante
+        property <float> rv: Motion.flow(Motion.part(self.ms, 2350, 1250));
+        property <length> half: 1180px * self.rv;
+        property <float> pa: self.ms < 2350 ? 0 : Math.min(1, (self.ms - 2350) / 150) * (1 - Motion.part(self.ms, 2350, 1700));
+        property <float> cover: 1 - Motion.flow(Motion.part(self.ms, 3350, 500));
+        // Stern zeichnen: sn = 0 … 8 Kanten je Seite (alle gleich lang), Spitze bei (hx, hy) im Raster 200
+        property <float> sn: 8 * Motion.flow(Motion.part(self.ms, 400, 1400));
+        property <int> si: Math.min(7, Math.floor(self.sn));
+        property <float> sf: self.sn - self.si;
+        property <[float]> vx: [100, 129.29, 170.71, 170.71, 200, 170.71, 170.71, 129.29, 100];
+        property <[float]> vy: [0, 29.29, 29.29, 70.71, 100, 129.29, 170.71, 170.71, 200];
+        property <float> hx: self.vx[self.si] + (self.vx[self.si + 1] - self.vx[self.si]) * self.sf;
+        property <float> hy: self.vy[self.si] + (self.vy[self.si + 1] - self.vy[self.si]) * self.sf;
+        property <float> gold: Motion.flow(Motion.part(self.ms, 1700, 600));
+        // Landen in der Kachel (oder in der Mitte auflösen)
+        property <bool> land: root.to.w > 0;
+        property <float> lp: Motion.flow(Motion.part(self.ms, 3000, 650));
+        property <length> scx: self.land ? root.cx + (root.to.x + root.to.w / 2 - root.cx) * self.lp : root.cx;
+        property <length> scy: self.land ? root.cy + (root.to.y + root.to.h / 2 - root.cy) * self.lp : root.cy;
+        property <length> sr: self.land ? self.rad + (Math.max(root.to.w, root.to.h) * 0.6 - self.rad) * self.lp
+            : self.rad * (1 + 0.35 * self.lp);
+        property <float> sa: 1 - Motion.flow(Motion.part(self.ms, self.land ? 3350 : 3100, 500));
+
+        Rectangle { background: #040C12; opacity: or.cover; }
+        // das Muster glimmt erst schwach überall auf – so ist die Lichtkante kein harter Kasten im Dunkeln
+        if Theme.has-backdrop && or.ms > 2100: Image {
+            x: 0; y: 0; width: 1920px; height: 1080px; source: Theme.backdrop; image-fit: fill;
+            opacity: 0.3 * Motion.flow(Motion.part(or.ms, 2100, 700)) * or.cover;
+        }
+        Rectangle {
+            x: root.cx - or.half; y: root.cy - or.half; width: 2 * or.half; height: 2 * or.half;
+            clip: true;
+            visible: or.half > 0 && Theme.has-backdrop;
+            opacity: or.cover;
+            Image { x: -parent.x; y: -parent.y; width: 1920px; height: 1080px; source: Theme.backdrop; image-fit: fill; }
+        }
+        // Lichtrahmen: die Goldlinien leuchten auf, wo die Kante gerade ist (breit und schwach, schmal und hell)
+        for k in 2: Rectangle {
+            x: 0; y: 0; width: 1920px; height: 1080px;
+            visible: or.pa > 0.004;
+            opacity: or.pa * (k == 0 ? 0.55 : 0.9);
+            property <length> o: or.half + (k == 0 ? 90px : 28px);
+            property <length> i: Math.max(0px, or.half - (k == 0 ? 90px : 28px));
+            Lit { x: root.cx - parent.o; y: root.cy - parent.o; width: 2 * parent.o; height: parent.o - parent.i; }
+            Lit { x: root.cx - parent.o; y: root.cy + parent.i; width: 2 * parent.o; height: parent.o - parent.i; }
+            Lit { x: root.cx - parent.o; y: root.cy - parent.i; width: parent.o - parent.i; height: 2 * parent.i; }
+            Lit { x: root.cx + parent.i; y: root.cy - parent.i; width: parent.o - parent.i; height: 2 * parent.i; }
+        }
+        // goldener Schein: erst ein glimmender Punkt, dann hinter dem gefüllten Stern
+        Rectangle {
+            property <float> m: or.ms;
+            property <length> d: self.m < 1700 ? 170px : 170px + 520px * Motion.flow(Motion.part(self.m, 1700, 500));
+            x: or.scx - self.d / 2; y: or.scy - self.d / 2; width: self.d; height: self.d;
+            background: @radial-gradient(circle, #F5DB98 0%, #DEB36560 20%, #DEB36500 70%);
+            opacity: (self.m < 1700 ? Motion.flow(Motion.part(self.m, 0, 500)) * (0.7 + 0.3 * Math.sin(self.m * 0.4deg))
+                : 1 - 0.55 * Motion.flow(Motion.part(self.m, 1700, 900))) * 0.75 * or.sa;
+        }
+        Rectangle {   // Mittelpunkt, bevor die Spitzen loslaufen
+            property <length> d: 10px;
+            x: root.cx - self.d / 2; y: root.cy - self.d / 2; width: self.d; height: self.d; border-radius: self.d / 2;
+            background: #F5DB98;
+            opacity: Motion.flow(Motion.part(or.ms, 0, 400)) * (1 - Motion.part(or.ms, 300, 300));
+        }
+        // gefüllter Stern (Gold wie die fokussierte Kachel) und die beiden Quadrate innen
+        Path {
+            x: or.scx - or.sr; y: or.scy - or.sr; width: 2 * or.sr; height: 2 * or.sr;
+            viewbox-x: 0; viewbox-y: 0; viewbox-width: 200; viewbox-height: 200;
+            commands: "M 200 100 L 170.71 129.29 L 170.71 170.71 L 129.29 170.71 L 100 200 L 70.71 170.71 L 29.29 170.71 L 29.29 129.29 L 0 100 L 29.29 70.71 L 29.29 29.29 L 70.71 29.29 L 100 0 L 129.29 29.29 L 170.71 29.29 L 170.71 70.71 Z";
+            fill: Theme.focus;
+            visible: or.gold > 0;
+            opacity: or.gold * or.sa;
+        }
+        Path {
+            x: or.scx - or.sr; y: or.scy - or.sr; width: 2 * or.sr; height: 2 * or.sr;
+            viewbox-x: 0; viewbox-y: 0; viewbox-width: 200; viewbox-height: 200;
+            commands: "M 29.29 29.29 L 170.71 29.29 L 170.71 170.71 L 29.29 170.71 Z M 100 0 L 200 100 L 100 200 L 0 100 Z";
+            stroke: #8A6328; stroke-width: 1.5px; fill: transparent;
+            visible: or.gold > 0;
+            opacity: 0.55 * Motion.flow(Motion.part(or.ms, 1850, 500)) * or.sa;
+        }
+        // Umriss: zwei Lichtspitzen laufen von oben spiegelgleich nach unten (Punkte hinter der Spitze fallen auf sie)
+        Path {
+            x: or.scx - or.sr; y: or.scy - or.sr; width: 2 * or.sr; height: 2 * or.sr;
+            viewbox-x: 0; viewbox-y: 0; viewbox-width: 200; viewbox-height: 200;
+            stroke: #EBCB86; stroke-width: 3px; stroke-line-cap: round; stroke-line-join: round; fill: transparent;
+            visible: or.sn > 0.01;
+            opacity: or.sa;
+            MoveTo { x: 100; y: 0; }
+            LineTo { x: or.sn >= 1 ? or.vx[1] : or.hx; y: or.sn >= 1 ? or.vy[1] : or.hy; }
+            LineTo { x: or.sn >= 2 ? or.vx[2] : or.hx; y: or.sn >= 2 ? or.vy[2] : or.hy; }
+            LineTo { x: or.sn >= 3 ? or.vx[3] : or.hx; y: or.sn >= 3 ? or.vy[3] : or.hy; }
+            LineTo { x: or.sn >= 4 ? or.vx[4] : or.hx; y: or.sn >= 4 ? or.vy[4] : or.hy; }
+            LineTo { x: or.sn >= 5 ? or.vx[5] : or.hx; y: or.sn >= 5 ? or.vy[5] : or.hy; }
+            LineTo { x: or.sn >= 6 ? or.vx[6] : or.hx; y: or.sn >= 6 ? or.vy[6] : or.hy; }
+            LineTo { x: or.sn >= 7 ? or.vx[7] : or.hx; y: or.sn >= 7 ? or.vy[7] : or.hy; }
+            LineTo { x: or.sn >= 8 ? or.vx[8] : or.hx; y: or.sn >= 8 ? or.vy[8] : or.hy; }
+            MoveTo { x: 100; y: 0; }
+            LineTo { x: 200 - (or.sn >= 1 ? or.vx[1] : or.hx); y: or.sn >= 1 ? or.vy[1] : or.hy; }
+            LineTo { x: 200 - (or.sn >= 2 ? or.vx[2] : or.hx); y: or.sn >= 2 ? or.vy[2] : or.hy; }
+            LineTo { x: 200 - (or.sn >= 3 ? or.vx[3] : or.hx); y: or.sn >= 3 ? or.vy[3] : or.hy; }
+            LineTo { x: 200 - (or.sn >= 4 ? or.vx[4] : or.hx); y: or.sn >= 4 ? or.vy[4] : or.hy; }
+            LineTo { x: 200 - (or.sn >= 5 ? or.vx[5] : or.hx); y: or.sn >= 5 ? or.vy[5] : or.hy; }
+            LineTo { x: 200 - (or.sn >= 6 ? or.vx[6] : or.hx); y: or.sn >= 6 ? or.vy[6] : or.hy; }
+            LineTo { x: 200 - (or.sn >= 7 ? or.vx[7] : or.hx); y: or.sn >= 7 ? or.vy[7] : or.hy; }
+            LineTo { x: 200 - (or.sn >= 8 ? or.vx[8] : or.hx); y: or.sn >= 8 ? or.vy[8] : or.hy; }
+        }
+        // Lichtspitzen
+        for k in 2: Rectangle {
+            property <length> d: 74px;
+            property <length> px: root.cx + ((k == 0 ? or.hx : 200 - or.hx) - 100) * or.rad / 100;
+            property <length> py: root.cy + (or.hy - 100) * or.rad / 100;
+            x: self.px - self.d / 2; y: self.py - self.d / 2; width: self.d; height: self.d;
+            background: @radial-gradient(circle, #FFF2CC 0%, #F5DB9890 18%, #DEB36500 70%);
+            visible: or.ms > 380 && or.ms < 2000;
+            opacity: Math.min(1, (or.ms - 380) / 120) * (1 - Motion.part(or.ms, 1750, 250));
+        }
+        // SofaOS (Stern), wird beim Landen zum Icon der Kachel
+        Icon {
+            icon: 25; ink: Theme.on-focus;
+            width: 128px * or.sr / or.rad; height: self.width;
+            x: or.scx - self.width / 2; y: or.scy - self.height / 2;
+            opacity: Motion.flow(Motion.part(or.ms, 2000, 500)) * (or.land ? 1 - Motion.flow(Motion.part(or.ms, 3000, 400)) : 1) * or.sa;
+        }
+        if or.land: Icon {
+            icon: root.icon; ink: Theme.on-focus;
+            width: 60px; height: self.width;
+            x: or.scx - self.width / 2; y: or.scy - self.height / 2;
+            opacity: Motion.flow(Motion.part(or.ms, 3150, 400)) * or.sa;
+        }
+        Word {
+            y: 632px; ms: or.ms; start: 1850; step: 80; len: 650; leave: 3000; leave-len: 350;
+            rise: 8px; spread-from: 48px; spread-to: 18px; spread-len: 1400; ink: Theme.accent; weight: 300;
+        }
+    }
+}

@@ -1,12 +1,26 @@
 ﻿# SofaOS installieren (nur für den aktuellen Benutzer, ohne Admin-Rechte, ohne Autostart).
 #   .\install.ps1            baut die Release-Version und installiert
 #   .\install.ps1 -NoBuild   installiert die bereits gebaute Version
-param([switch]$NoBuild)
+#   .\install.ps1 -NurSpiele nur die eigenen Spiele (spiele\) aktualisieren – SofaOS darf dabei laufen
+param([switch]$NoBuild, [switch]$NurSpiele)
 $ErrorActionPreference = 'Stop'
 $src = Split-Path -Parent $MyInvocation.MyCommand.Path
 $dest = Join-Path $env:LOCALAPPDATA 'Programs\SofaOS'
 $exe = Join-Path $dest 'SofaOS.exe'
 $version = '0.1.0'
+
+# Eigene Spiele: Ordner komplett ersetzen (SofaOS liest die Dateien bei jedem Aufruf neu)
+function Copy-Spiele {
+  $ziel = Join-Path $dest 'spiele'
+  if (Test-Path $ziel) { Remove-Item $ziel -Recurse -Force }
+  Copy-Item (Join-Path $src 'spiele') $ziel -Recurse
+  "Eigene Spiele kopiert: $ziel"
+}
+if ($NurSpiele) {
+  if (-not (Test-Path $exe)) { throw 'SofaOS ist noch nicht installiert.' }
+  Copy-Spiele
+  return
+}
 
 if (-not $NoBuild) {
   $env:Path = "$env:USERPROFILE\.cargo\bin;$env:Path"
@@ -22,6 +36,7 @@ if (Get-Process SofaOS -ErrorAction SilentlyContinue) { throw 'SofaOS läuft ger
 New-Item -ItemType Directory -Force $dest | Out-Null
 Copy-Item $built $exe -Force
 Copy-Item (Join-Path $src 'uninstall.ps1') (Join-Path $dest 'uninstall.ps1') -Force
+Copy-Spiele
 
 # Verknüpfungen: Startmenü, Desktop, Notfall-Wiederherstellung der Bildschirme
 $shell = New-Object -ComObject WScript.Shell

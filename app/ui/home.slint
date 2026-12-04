@@ -1,7 +1,8 @@
-import { Theme, Icon } from "theme.slint";
+import { Theme, Icon, Motion } from "theme.slint";
 import { Dot, Tile, Pill, Caption, HomeItem } from "common.slint";
 
-export struct Quick { label: string, icon: int }
+// lead = kleines Icon vor dem Text (offenes Fenster einer App), sonst -1
+export struct Quick { label: string, icon: int, lead: int }
 
 // Deckkraft nach Abstand zum Fixpunkt: die Leiste läuft an den Rändern weich aus –
 // ohne Verlaufs-Flächen (deren Kanten waren auf dem Fernseher als Kästen zu sehen).
@@ -12,30 +13,44 @@ export global Fade {
 }
 
 // Leiste: der Fokus bleibt in der Bildmitte, die Leiste gleitet darunter (nur x wird animiert).
+// Öffnen (enter 0 → 1): die Kacheln erscheinen vom Fokus nach außen, dann Titel und Schnellaktionen.
 export component HomeRail inherits Rectangle {
+    in property <float> enter: 1;
     in property <[HomeItem]> items;
     in property <int> index;
     in property <bool> in-quick;
     in property <[Quick]> quick;
     in property <int> quick-index;
     property <length> pitch: 236px;
+    property <float> cap: Theme.curve(Motion.at(root.enter, 1.5, Theme.gap, Theme.span));
+    // Platz unter dem Fixpunkt, wie die Leiste gerade gleitet (nicht der Ziel-Index): die Staffelung beim Öffnen
+    // wandert mit – ein Schritt während des Einlaufens lässt keine Kachel springen
+    property <float> pos: (960px - 84px - rail.x) / root.pitch;
 
-    Rectangle {
+    rail := Rectangle {
         x: 960px - (root.index * root.pitch + 84px);
         y: 330px; width: root.items.length * root.pitch; height: 168px;
-        animate x { duration: Theme.slide; easing: Theme.ease; }
-        for it[i] in root.items: Tile {
-            x: i * root.pitch; y: 0;
-            icon: it.icon; tint: it.tint; running: it.running;
-            current: i == root.index;
-            focused: i == root.index && !root.in-quick;
-            opacity: Fade.by(abs(i - root.index));
-            animate opacity { duration: Theme.slide; easing: Theme.ease; }
+        animate x { duration: Theme.slide; easing: Theme.spring; }
+        for it[i] in root.items: slot := Rectangle {
+            property <float> a: root.enter >= 1 ? 1 : Motion.at(root.enter, abs(i - root.pos), Theme.gap, Theme.span);
+            x: i * root.pitch; y: (1 - Theme.curve(self.a)) * Theme.rise; width: 168px; height: 168px;
+            opacity: Math.min(1, self.a * 2.5);
+            Tile {
+                // Musik mit Cover (Läuft gerade): das Cover statt des Icons
+                icon: it.has-cover ? -1 : it.icon; cover: it.cover; has-cover: it.has-cover;
+                tint: it.tint; running: it.running; stack: it.count;
+                current: i == root.index;
+                focused: i == root.index && !root.in-quick;
+                appear: Theme.curve(slot.a);
+                opacity: Fade.by(abs(i - root.index));
+                animate opacity { duration: Theme.slide; easing: Theme.ease; }
+            }
         }
     }
 
     Caption {
-        y: 588px;
+        y: 588px + (1 - root.cap) * Theme.rise * 0.6;
+        opacity: Math.clamp(root.cap, 0, 1);
         title: root.index < root.items.length ? root.items[root.index].title : "";
         sub: root.index < root.items.length ? root.items[root.index].sub : "";
     }
@@ -43,25 +58,32 @@ export component HomeRail inherits Rectangle {
         x: (1920px - self.width) / 2; y: 762px; width: self.preferred-width; height: 76px;
         spacing: 18px;
         for q[i] in root.quick: Pill {
-            label: q.label; icon: q.icon;
+            property <float> a: Motion.at(root.enter, 2 + i * 0.5, Theme.gap, Theme.span);
+            label: q.label; icon: q.icon; lead: q.lead;
             focused: root.in-quick && i == root.quick-index;
+            appear: Theme.curve(self.a);
+            opacity: Math.min(1, self.a * 2.5);
         }
     }
 }
 
 // Rad (Option aus Entwurf C, im Fixpunkt-Farbschema): acht Ziele = acht Stick-Richtungen.
+// Öffnen: das Rad entfaltet sich – die Punkte fliegen aus der Mitte auf ihren Platz, beginnend beim gewählten.
 export component HomeWheel inherits Rectangle {
+    in property <float> enter: 1;
     in property <[HomeItem]> items;
     in property <int> index;
     in property <angle> needle;        // kumulativer Winkel (kürzester Weg), von Rust gesetzt
     property <length> cx: 960px;
     property <length> cy: 540px;
     property <length> r: 330px;
+    property <float> mid: Theme.curve(Motion.at(root.enter, 0, Theme.gap, Theme.span));
 
     // innere Spur + Zeiger
     Rectangle {
         x: root.cx - 220px; y: root.cy - 220px; width: 440px; height: 440px;
         border-radius: 220px; border-width: 3px; border-color: Theme.low2;
+        opacity: Math.clamp(root.mid, 0, 1);
     }
     // Bogen wird aus dem (animierten) Winkel berechnet – funktioniert auch im Software-Renderer
     property <angle> n: root.needle;
@@ -70,24 +92,32 @@ export component HomeWheel inherits Rectangle {
         x: root.cx - 230px; y: root.cy - 230px; width: 460px; height: 460px;
         viewbox-width: 460; viewbox-height: 460;
         stroke: Theme.fg; stroke-width: 6px; fill: transparent;
+        opacity: Math.clamp(root.mid, 0, 1);
         MoveTo { x: 230 + 220 * Math.sin(root.n - 18deg); y: 230 - 220 * Math.cos(root.n - 18deg); }
         ArcTo { x: 230 + 220 * Math.sin(root.n + 18deg); y: 230 - 220 * Math.cos(root.n + 18deg); radius-x: 220; radius-y: 220; sweep: true; }
     }
     for it[i] in root.items: Dot {
+        // Abstand zum gewählten Punkt im Kreis (0..4)
+        property <int> d: Math.min(Math.mod(i - root.index + 8, 8), Math.mod(root.index - i + 8, 8));
+        property <float> a: Theme.curve(Motion.at(root.enter, self.d * 0.8, Theme.gap, Theme.span));
         size: 140px; icon-size: 50px;
-        x: root.cx + root.r * Math.sin(i * 45deg) - 70px;
-        y: root.cy - root.r * Math.cos(i * 45deg) - 70px;
+        x: root.cx + root.r * self.a * Math.sin(i * 45deg) - 70px;
+        y: root.cy - root.r * self.a * Math.cos(i * 45deg) - 70px;
+        opacity: Math.clamp(self.a * 2, 0, 1);
+        appear: self.a;
         icon: it.icon; tint: it.tint;
         current: i == root.index;
         focused: i == root.index;
     }
     Text {
         x: root.cx - 200px; y: root.cy - 54px; width: 400px;
+        opacity: Math.clamp(root.mid, 0, 1);
         text: root.index < root.items.length ? root.items[root.index].title : "";
-        color: Theme.fg; font-size: Theme.big; font-weight: 600; letter-spacing: Theme.tight; horizontal-alignment: center;
+        color: Theme.fg; font-size: Theme.big; font-weight: Theme.strong; letter-spacing: Theme.tight; horizontal-alignment: center;
     }
     Text {
         x: root.cx - 200px; y: root.cy + 10px; width: 400px;
+        opacity: Math.clamp(root.mid, 0, 1);
         text: root.index < root.items.length ? root.items[root.index].sub : "";
         color: Theme.mid; font-size: Theme.body; horizontal-alignment: center; overflow: elide;
     }

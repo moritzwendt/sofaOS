@@ -3,6 +3,7 @@
 //! - SofaOS vorne: 60 Auswertungen/s, Tastenwiederholung, Stick-Winkel für die Räder
 //! - Steam/Spiel/Schreibtisch-Programm vorne: 20 Abfragen/s, nur PS-Taste bzw. Kombi (das Spiel liest selbst)
 //! - App auf dem Fernseher (YouTube, Brave, Spotify): Controller wird zu Tastatur + Maus
+//! - eigenes Spiel vorne: 60 Abfragen/s, Zustand geht an den Spiele-Server (arcade.rs)
 
 use crate::launch::{self, Fg};
 use crate::sony::{self, Sony};
@@ -70,6 +71,8 @@ const XMAP: [(u16, Btn); 14] = [
 
 fn bit(b: Btn) -> u32 { 1 << (ALL.iter().position(|x| *x == b).unwrap_or(0) as u32) }
 fn is_dir(b: Btn) -> bool { matches!(b, Btn::Up | Btn::Down | Btn::Left | Btn::Right) }
+/// Gehalten wiederholen: Richtungen und L2/R2 (Lautstärke)
+fn repeats(b: Btn) -> bool { is_dir(b) || matches!(b, Btn::LT | Btn::RT) }
 
 /// Kurzes Vibrieren (nur Xbox-Controller)
 pub fn rumble(ms: u64) {
@@ -129,7 +132,7 @@ fn stick_dir(x: f32, y: f32, prev: u32) -> u32 {
 struct Engine {
     prev: u32,
     prev_stick: u32,
-    repeat_at: [Option<Instant>; 4],
+    repeat_at: [Option<Instant>; 17],
     stick_angle: Option<f32>,
 }
 
@@ -150,8 +153,8 @@ impl Engine {
             for (src, was, is) in [(Src::Pad, self.prev & m != 0, f.buttons & m != 0), (Src::Stick, self.prev_stick & m != 0, stick & m != 0)] {
                 if is && !was {
                     send(Ev::Press(*b, src, false));
-                    if is_dir(*b) { self.repeat_at[k] = Some(now + Duration::from_millis(380)); }
-                } else if is && was && is_dir(*b) {
+                    if repeats(*b) { self.repeat_at[k] = Some(now + Duration::from_millis(380)); }
+                } else if is && was && repeats(*b) {
                     if let Some(t) = self.repeat_at[k] {
                         if now >= t { send(Ev::Press(*b, src, true)); self.repeat_at[k] = Some(now + Duration::from_millis(110)); }
                     }
@@ -176,7 +179,7 @@ impl Engine {
     fn sync(&mut self, f: &Frame) {
         self.prev = f.buttons;
         self.prev_stick = stick_dir(f.x, f.y, 0);
-        self.repeat_at = [None; 4];
+        self.repeat_at = [None; 17];
     }
 }
 
@@ -219,7 +222,7 @@ fn keys_for(b: Btn, profile: u8) -> &'static [VIRTUAL_KEY] {
 #[derive(Default)]
 struct Emu {
     prev: u32,
-    repeat_at: [Option<Instant>; 4],
+    repeat_at: [Option<Instant>; 17],
     frac: (f32, f32),
 }
 
@@ -228,10 +231,25 @@ impl Emu {
         let cur = f.buttons | stick_dir(f.x, f.y, self.prev & 0x0F);
         let now = Instant::now();
         let mut out: Vec<INPUT> = vec![];
+        // YouTube: L2/R2 = leiser/lauter (Windows-Lautstärke, gehalten wiederholt) – Maus dort nur mit R3
+        let yt = profile == PROFILE_YOUTUBE;
         for (k, b) in ALL.iter().enumerate() {
             let m = 1u32 << k;
             let (was, is) = (self.prev & m != 0, cur & m != 0);
             match b {
+                Btn::LT | Btn::RT if yt => {
+                    let fire = if is && !was {
+                        self.repeat_at[k] = Some(now + Duration::from_millis(380));
+                        true
+                    } else if is && self.repeat_at[k].is_some_and(|t| now >= t) {
+                        self.repeat_at[k] = Some(now + Duration::from_millis(110));
+                        true
+                    } else { false };
+                    if fire {
+                        let vk = if *b == Btn::LT { VK_VOLUME_DOWN } else { VK_VOLUME_UP };
+                        out.extend([key_input(vk, false), key_input(vk, true)]);
+                    }
+                }
                 // Maustasten: weiter unten
                 Btn::RT | Btn::LT | Btn::RS => {}
                 _ => {
@@ -249,8 +267,8 @@ impl Emu {
                 }
             }
         }
-        // R2 oder R3 (rechten Stick drücken) = Linksklick, L2 = Rechtsklick
-        for (mask, down, up) in [(left_mask(), MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP), (bit(Btn::LT), MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP)] {
+        // R2 oder R3 (rechten Stick drücken) = Linksklick, L2 = Rechtsklick (YouTube: nur R3)
+        for (mask, down, up) in [(left_mask(profile), MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP), (right_mask(profile), MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP)] {
             let (was, is) = (self.prev & mask != 0, cur & mask != 0);
             if is && !was { out.push(mouse_input(0, 0, down)); }
             if !is && was { out.push(mouse_input(0, 0, up)); }
@@ -291,15 +309,15 @@ impl Emu {
 
     fn sync(&mut self, f: &Frame) {
         self.prev = f.buttons | stick_dir(f.x, f.y, 0);
-        self.repeat_at = [None; 4];
+        self.repeat_at = [None; 17];
         self.frac = (0.0, 0.0);
     }
 
     /// Beim Verlassen alle gedrückten Tasten loslassen
     fn release_all(&mut self, profile: u8) {
         let mut out = vec![];
-        if self.prev & left_mask() != 0 { out.push(mouse_input(0, 0, MOUSEEVENTF_LEFTUP)); }
-        if self.prev & bit(Btn::LT) != 0 { out.push(mouse_input(0, 0, MOUSEEVENTF_RIGHTUP)); }
+        if self.prev & left_mask(profile) != 0 { out.push(mouse_input(0, 0, MOUSEEVENTF_LEFTUP)); }
+        if self.prev & right_mask(profile) != 0 { out.push(mouse_input(0, 0, MOUSEEVENTF_RIGHTUP)); }
         for (k, b) in ALL.iter().enumerate() {
             if self.prev & (1 << k) == 0 || matches!(b, Btn::RT | Btn::LT | Btn::RS) { continue; }
             out.extend(keys_for(*b, profile).iter().rev().map(|k| key_input(*k, true)));
@@ -309,7 +327,8 @@ impl Emu {
     }
 }
 
-fn left_mask() -> u32 { bit(Btn::RT) | bit(Btn::RS) }
+fn left_mask(profile: u8) -> u32 { if profile == PROFILE_YOUTUBE { bit(Btn::RS) } else { bit(Btn::RT) | bit(Btn::RS) } }
+fn right_mask(profile: u8) -> u32 { if profile == PROFILE_YOUTUBE { 0 } else { bit(Btn::LT) } }
 
 // ---------------- Zurück-Kombi (Spiel- und App-Modus) ----------------
 
@@ -342,6 +361,20 @@ impl Combo {
 
 fn level(pct: u8) -> u8 { match pct { 70.. => 3, 40..=69 => 2, 15..=39 => 1, _ => 0 } }
 
+// ---------------- Eigene Spiele: Zustand an den Spiele-Server ----------------
+
+/// JSON-Zeile für ein eigenes Spiel (arcade.rs): Tasten als Bits in der Reihenfolge von ALL (ohne PS-Taste,
+/// die holt SofaOS), Sticks in Hundertsteln (y nach unten positiv), PlayStation oder Xbox.
+/// Ohne Frame: alles losgelassen (Spiel nicht vorne).
+fn pad_line(f: Option<&Frame>, connected: bool, ps: bool) -> String {
+    let q = |v: f32| (v.clamp(-1.0, 1.0) * 100.0).round() as i32;
+    match f.filter(|_| connected) {
+        Some(f) => format!(r#"{{"c":1,"ps":{},"b":{},"a":[{},{},{},{}]}}"#,
+            ps as u8, f.buttons & !bit(Btn::Home), q(f.x), q(f.y), q(f.rx), q(f.ry)),
+        None => format!(r#"{{"c":{},"ps":{},"b":0,"a":[0,0,0,0]}}"#, connected as u8, ps as u8),
+    }
+}
+
 pub fn start(send: impl Fn(Ev) + Send + 'static) {
     thread::spawn(move || {
         let mut engine = Engine::default();
@@ -360,7 +393,7 @@ pub fn start(send: impl Fn(Ev) + Send + 'static) {
 
         loop {
             // Steam/Spiel oder fremdes Programm vorne: es reichen 20 Abfragen pro Sekunde (PS-Taste, Kombi)
-            let tick = Duration::from_millis(if matches!(owner, Fg::Ours | Fg::App(_)) { 16 } else { 50 });
+            let tick = Duration::from_millis(if matches!(owner, Fg::Ours | Fg::App(_) | Fg::Arcade) { 16 } else { 50 });
 
             // Zustand des aktuellen Controllers holen
             let frame = if let Some(i) = xidx {
@@ -370,6 +403,7 @@ pub fn start(send: impl Fn(Ev) + Send + 'static) {
                     PAD.store(u32::MAX, Ordering::Relaxed);
                     engine.release_all(&send);
                     if let Fg::App(p) = owner { emu.release_all(p); }
+                    crate::arcade::publish(&pad_line(None, false, false));
                     send(Ev::Connected(None));
                     continue;
                 }
@@ -386,6 +420,7 @@ pub fn start(send: impl Fn(Ev) + Send + 'static) {
                     sony = None;
                     engine.release_all(&send);
                     if let Fg::App(p) = owner { emu.release_all(p); }
+                    crate::arcade::publish(&pad_line(None, false, true));
                     send(Ev::Connected(None));
                     continue;
                 }
@@ -441,9 +476,12 @@ pub fn start(send: impl Fn(Ev) + Send + 'static) {
                 } else {
                     Fg::Ours
                 };
+                let ps = sony.is_some();
                 if now != owner {
                     if owner == Fg::Ours { engine.release_all(&send); }
                     if let Fg::App(p) = owner { emu.release_all(p); }
+                    // Spiel nicht mehr vorne: dort ist dann nichts mehr gedrückt
+                    if owner == Fg::Arcade { crate::arcade::publish(&pad_line(None, true, ps)); }
                     owner = now;
                     resync = true;
                 }
@@ -456,6 +494,11 @@ pub fn start(send: impl Fn(Ev) + Send + 'static) {
                     match owner {
                         Fg::Ours => engine.step(&f, &send),
                         Fg::App(p) => { if combo.step(&f, &send) { emu.release_all(p); } else { emu.step(&f, p); } }
+                        // eigenes Spiel: Zustand weiterreichen; PS-Taste bzw. Kombi holt wie sonst SofaOS
+                        Fg::Arcade => {
+                            let summoned = combo.step(&f, &send);
+                            crate::arcade::publish(&pad_line((!summoned).then_some(&f), true, ps));
+                        }
                         _ => { combo.step(&f, &send); }
                     }
                 }

@@ -48,9 +48,11 @@ impl App {
         self.in_sugg = false;
         self.sugg_index = 0;
         if self.ctx == Ctx::Web && self.folders.is_empty() { self.folders = data::brave_bookmarks(); }
-        let yt = self.ctx == Ctx::YouTube;
-        self.ui.set_search_title(SharedString::from(if yt { "YouTube" } else { "Web" }));
-        self.ui.set_placeholder(SharedString::from(if yt { "Suchen" } else { "Adresse oder Suche" }));
+        // Wetter-Ort (Einstellungen → System): mit dem bisherigen Ort vorbelegt
+        if self.ctx == Ctx::Place { self.text = self.cfg.weather_place.chars().collect(); self.caret = self.text.len(); }
+        let (title, hint) = match self.ctx { Ctx::YouTube => ("YouTube", "Suchen"), Ctx::Web => ("Web", "Adresse oder Suche"), Ctx::Place => ("Wetter-Ort", "Stadt, z. B. Hamburg") };
+        self.ui.set_search_title(SharedString::from(title));
+        self.ui.set_placeholder(SharedString::from(hint));
         self.ui.set_kb_style(self.cfg.kb_style);
         self.ui.set_key_index(0);
         self.ui.set_petal(self.petal as i32);
@@ -95,7 +97,8 @@ impl App {
         let after: String = self.text[self.caret..].iter().collect();
         let web = self.ctx == Ctx::Web;
         let hist = if web { &self.cfg.recent_web } else { &self.cfg.recent_searches };
-        let list = if self.cfg.suggestions { data::suggest(&q, hist, &self.folders, web, 4) } else { vec![] };
+        // Wetter-Ort: keine Vorschläge (der Ort geht nur an den Wetterdienst)
+        let list = if self.cfg.suggestions && self.ctx != Ctx::Place { data::suggest(&q, hist, &self.folders, web, 4) } else { vec![] };
         self.ghost.clear();
         let lq = q.to_lowercase();
         if self.cfg.kb_style == 0 && !q.is_empty() && self.caret == self.text.len() {
@@ -151,6 +154,8 @@ impl App {
 
     fn submit(&mut self, q: String) {
         let q = q.trim().to_string();
+        // Wetter-Ort übernehmen (leer = kein Wetter) und zurück in die Einstellungen
+        if self.ctx == Ctx::Place { self.set_place(&q); self.back(); self.sync_settings(); return; }
         if q.is_empty() { self.toast("Erst etwas eingeben"); return; }
         match self.ctx {
             Ctx::YouTube => {
@@ -168,6 +173,7 @@ impl App {
                 };
                 self.open_url(&url, &q);
             }
+            Ctx::Place => {}
         }
     }
 
@@ -306,10 +312,11 @@ impl App {
 
     pub(crate) fn search_hints(&self) -> Vec<(&'static str, &'static str)> {
         let pad = self.pad_mode;
+        let go = if self.ctx == Ctx::Place { "Übernehmen" } else { "Suchen" };
         if self.cfg.kb_style == 1 {
             if self.in_sugg {
-                if pad { return vec![("ud", "Wählen"), ("a", "Suchen"), ("b", "Weiter tippen"), ("select", "Zurück")]; }
-                return vec![("ud", "Wählen"), ("a", "Suchen"), ("b", "Zurück")];
+                if pad { return vec![("ud", "Wählen"), ("a", go), ("b", "Weiter tippen"), ("select", "Zurück")]; }
+                return vec![("ud", "Wählen"), ("a", go), ("b", "Zurück")];
             }
             if pad {
                 // alle vier Tasten tippen Buchstaben – „Zurück“ liegt auf Ansicht/Create und muss sichtbar sein
@@ -317,10 +324,10 @@ impl App {
             }
             return vec![("type", "direkt eingeben"), ("dpad", "Gruppe"), ("a", "Fertig"), ("ls", "Raster"), ("b", "Zurück")];
         }
-        if self.in_sugg { return vec![("lr", "Wählen"), ("a", "Suchen"), ("b", "Zurück")]; }
+        if self.in_sugg { return vec![("lr", "Wählen"), ("a", go), ("b", "Zurück")]; }
         let mut v = vec![("x", "Löschen"), ("y", "Leerzeichen")];
         if !self.ghost.is_empty() { v.push(("rb", "Übernehmen")); }
-        v.extend([("start", "Suchen"), ("ls", "Rad"), ("b", "Zurück")]);
+        v.extend([("start", go), ("ls", "Rad"), ("b", "Zurück")]);
         if !pad { v.insert(0, ("type", "direkt eingeben")); }
         v
     }

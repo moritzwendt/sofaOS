@@ -1,6 +1,10 @@
-import { Theme, Icon } from "theme.slint";
-import { Dot, Tile, Pill, Caption, HomeItem } from "common.slint";
+import { Theme, Icon, Icons, Look, Looks, Motion, Appearance, Paint } from "theme.slint";
+import { Dot, Tile, Pill, Caption, HomeItem, Surface, Gloss, NowPlaying, NowCard } from "common.slint";
 import { Fade } from "home.slint";
+import { Place } from "motion.slint";
+
+// Alle Ansichten bekommen `enter` (Uhr 0 → 1 beim Öffnen, aus Enter) und staffeln ihre Elemente damit:
+// Motion.at(enter, k, Theme.gap, Theme.span) mit k = Abstand zum Fokus bzw. Reihenfolge.
 
 export struct Bookmark { name: string, mono: string }
 export struct SettingRow { label: string, kind: int, value: string, on: bool, fraction: float, at-start: bool, at-end: bool }
@@ -8,6 +12,7 @@ export struct PowerItem { title: string, sub: string, icon: int }
 
 // ---------- Lesezeichen: Ordner als Reiter, Seiten als Kacheln ----------
 export component BookmarksView inherits Rectangle {
+    in property <float> enter: 1;
     in property <[string]> folders;
     in property <int> folder-index;
     in property <[Bookmark]> items;
@@ -16,15 +21,16 @@ export component BookmarksView inherits Rectangle {
     property <int> cols: 4;
     property <int> cur-row: Math.floor(root.index / root.cols);
     property <int> top-row: max(0, root.cur-row - 1);
+    property <float> tabs-a: Theme.curve(Motion.at(root.enter, 0, Theme.gap, Theme.span));
 
     HorizontalLayout {
-        x: (1920px - self.width) / 2; y: 176px; width: self.preferred-width; height: 64px; spacing: 12px;
-        for f[i] in root.folders: Rectangle {
+        x: (1920px - self.width) / 2; y: 176px + (1 - root.tabs-a) * Theme.rise * 0.5; width: self.preferred-width; height: 64px; spacing: 12px;
+        opacity: Math.clamp(root.tabs-a, 0, 1);
+        for f[i] in root.folders: Surface {
             property <bool> foc: root.in-tabs && i == root.folder-index;
             width: t.preferred-width + 56px; border-radius: 32px;
-            background: foc ? Theme.fg : i == root.folder-index ? Theme.low : transparent;
-            animate background { duration: Theme.quick; }
-            t := Text { text: f; font-size: Theme.small; font-weight: 600; color: foc ? Theme.bg : i == root.folder-index ? Theme.fg : Theme.mid; }
+            focused: foc; rest: i == root.folder-index ? Theme.low : transparent;
+            t := Text { text: f; font-size: Theme.small; font-weight: Theme.strong; color: foc ? Theme.on-focus : i == root.folder-index ? Theme.fg : Theme.mid; }
         }
     }
     Rectangle {
@@ -33,25 +39,34 @@ export component BookmarksView inherits Rectangle {
             x: (1920px - (root.cols * 296px - 56px)) / 2; width: root.cols * 296px; height: 2000px;
             y: 40px - root.top-row * 262px;
             animate y { duration: Theme.slide; easing: Theme.ease; }
-            for b[i] in root.items: Rectangle {
+            for b[i] in root.items: cell := Rectangle {
                 property <bool> foc: !root.in-tabs && i == root.index;
                 property <int> line: Math.floor(i / root.cols);
+                // erscheinen Reihe für Reihe, innerhalb der Reihe leicht versetzt
+                property <float> a: Theme.curve(Motion.at(root.enter, 1 + (line - root.top-row) * 0.9 + Math.mod(i, root.cols) * 0.35, Theme.gap, Theme.span));
+                // Fokus: Fläche wächst über ihre echte Größe
+                property <float> g: foc ? 1 : 0;
+                animate g { duration: Theme.quick; easing: Theme.spring; }
+                property <float> s: (1 + 0.1 * self.g) * (1 - (1 - self.a) * Theme.inflate);
                 x: Math.mod(i, root.cols) * 296px; y: line * 262px;
                 width: 240px; height: 230px;
                 // angeschnittene Reihe unten blasser: signalisiert „mehr“ (ohne Verlaufs-Fläche)
                 opacity: line - root.top-row >= 2 ? 0.3 : 1;
                 animate opacity { duration: Theme.slide; }
                 Rectangle {
-                    x: 40px; y: 0; width: 160px; height: 160px; border-radius: 42px;
-                    background: foc ? Theme.fg : Theme.low;
-                    transform-scale: foc ? 1.1 : 1.0;
-                    animate background { duration: Theme.quick; }
-                    animate transform-scale { duration: Theme.quick; easing: Theme.ease; }
-                    Text { text: b.mono; font-size: b.mono.character-count > 2 ? Theme.body : Theme.big; font-weight: 600; color: foc ? Theme.bg : Theme.fg; }
-                }
-                Text {
-                    x: 0; y: 180px; width: 240px; text: b.name; font-size: Theme.small; overflow: elide;
-                    horizontal-alignment: center; color: foc ? Theme.fg : Theme.mid;
+                    y: (1 - cell.a) * Theme.rise;
+                    opacity: Math.clamp(cell.a * 2.5, 0, 1);
+                    Surface {
+                        width: 160px * cell.s; height: 160px * cell.s;
+                        x: 120px - self.width / 2; y: 80px - self.height / 2;
+                        border-radius: 42px * cell.s;
+                        focused: foc; rest: Theme.low;
+                        Text { text: b.mono; font-size: b.mono.character-count > 2 ? Theme.body : Theme.big; font-weight: Theme.strong; color: foc ? Theme.on-focus : Theme.fg; }
+                    }
+                    Text {
+                        x: 0; y: 180px; width: 240px; text: b.name; font-size: Theme.small; overflow: elide;
+                        horizontal-alignment: center; color: foc ? Theme.fg : Theme.mid;
+                    }
                 }
             }
         }
@@ -59,82 +74,135 @@ export component BookmarksView inherits Rectangle {
 }
 
 // ---------- Einstellungen: Kategorien links, Zeilen mit Name + Wert rechts ----------
+// Je Spalte gibt es nur eine Fokus-Fläche; sie wandert zur gewählten Zeile (Bewegung je Design),
+// Schrift und Schalter wechseln ihre Farbe im selben Takt.
 export component SettingsView inherits Rectangle {
+    in property <float> enter: 1;
     in property <[string]> categories;
     in property <int> cat-index;
     in property <[SettingRow]> rows;
     in property <int> row-index;
     in property <bool> in-rows;
+    property <length> cat-pitch: 84px;      // 76 px Zeile + 8 px Abstand
+    property <length> row-pitch: 100px;     // 92 px Zeile + 8 px Abstand
+    property <float> cats-a: Theme.curve(Motion.at(root.enter, 0, Theme.gap, Theme.span));
 
-    VerticalLayout {
-        x: 96px; y: 190px; width: 420px; spacing: 8px; alignment: start;
-        for c[i] in root.categories: Rectangle {
+    // Kategorien: Fläche liegt auf der gewählten Kategorie (fokussiert oder nur markiert)
+    Rectangle {
+        y: (1 - root.cats-a) * Theme.rise * 0.6;
+        opacity: Math.clamp(root.cats-a * 2, 0, 1);
+        Surface {
+            property <length> base: 190px + root.cat-index * root.cat-pitch;
+            animate base { duration: Theme.glide; easing: Theme.spring; }
+            width: 420px; height: 76px;
+            x: 96px + (420px - self.width) / 2; y: self.base + (76px - self.height) / 2;
+            border-radius: self.height / 2;
+            focused: !root.in-rows; rest: Theme.low;
+            visible: root.categories.length > 0;
+        }
+        for c[i] in root.categories: Text {
             property <bool> foc: !root.in-rows && i == root.cat-index;
-            height: 76px; border-radius: 38px;
-            background: foc ? Theme.fg : i == root.cat-index ? Theme.low : transparent;
-            animate background { duration: Theme.quick; }
-            Text { x: 32px; text: c; font-size: Theme.body; color: foc ? Theme.bg : i == root.cat-index ? Theme.fg : Theme.mid; }
+            x: 96px + 32px; y: 190px + i * root.cat-pitch; width: 420px - 64px; height: 76px;
+            text: c; font-size: Theme.body; vertical-alignment: center; overflow: elide;
+            color: foc ? Theme.on-focus : i == root.cat-index ? Theme.fg : Theme.mid;
+            animate color { duration: Theme.glide; easing: Theme.ease; }
         }
     }
-    VerticalLayout {
-        x: 600px; y: 190px; width: 1224px; spacing: 8px; alignment: start;
-        for r[i] in root.rows: Rectangle {
-            property <bool> foc: root.in-rows && i == root.row-index;
-            property <color> ink: foc ? Theme.bg : Theme.fg;
-            property <color> soft: foc ? Theme.bg : Theme.mid;
-            height: 92px; border-radius: 28px;
-            background: foc ? Theme.fg : transparent;
-            animate background { duration: Theme.quick; }
-            Text { x: 40px; text: r.label; font-size: Theme.body; color: ink; }
-            // 0 = Auswahl (‹ Wert ›), 1 = Schalter, 2 = Regler, 3 = Info
-            if r.kind == 0: HorizontalLayout {
-                x: parent.width - 40px - self.width; width: self.preferred-width; spacing: 20px;
-                Text { text: "‹"; font-size: Theme.body; vertical-alignment: center; color: soft; opacity: foc ? (r.at-start ? 0.25 : 1) : 0; }
-                Text { min-width: 300px; text: r.value; font-size: Theme.body; horizontal-alignment: center; vertical-alignment: center; color: soft; }
-                Text { text: "›"; font-size: Theme.body; vertical-alignment: center; color: soft; opacity: foc ? (r.at-end ? 0.25 : 1) : 0; }
+
+    // Zeilen: Fläche nur, solange man in den Zeilen ist
+    Surface {
+        property <length> base: 190px + root.row-index * root.row-pitch;
+        animate base { duration: Theme.glide; easing: Theme.spring; }
+        width: 1224px; height: 92px;
+        x: 600px + (1224px - self.width) / 2; y: self.base + (92px - self.height) / 2;
+        border-radius: 28px;
+        focused: true;
+        opacity: root.in-rows ? 1 : 0;
+        animate opacity { duration: Theme.quick; easing: Theme.ease; }
+    }
+    for r[i] in root.rows: Rectangle {
+        property <bool> foc: root.in-rows && i == root.row-index;
+        property <color> ink: foc ? Theme.on-focus : Theme.fg;
+        property <color> soft: foc ? Theme.on-focus : Theme.mid;
+        property <float> a: Theme.curve(Motion.at(root.enter, 1 + i * 0.6, Theme.gap, Theme.span));
+        x: 600px + (1 - self.a) * Theme.rise; y: 190px + i * root.row-pitch; width: 1224px; height: 92px;
+        opacity: Math.clamp(self.a * 2, 0, 1);
+        Text {
+            x: 40px; text: r.label; font-size: Theme.body; color: ink;
+            animate color { duration: Theme.glide; easing: Theme.ease; }
+        }
+        // 0 = Auswahl (‹ Wert ›), 1 = Schalter, 2 = Regler, 3 = Info
+        if r.kind == 0: HorizontalLayout {
+            x: parent.width - 40px - self.width; width: self.preferred-width; spacing: 20px;
+            Text {
+                text: "‹"; font-size: Theme.body; vertical-alignment: center; color: soft; opacity: foc ? (r.at-start ? 0.25 : 1) : 0;
+                animate color, opacity { duration: Theme.glide; easing: Theme.ease; }
             }
-            if r.kind == 1: Rectangle {
-                x: parent.width - 40px - 84px; width: 84px; height: 48px; border-radius: 24px;
-                background: r.on ? (foc ? Theme.bg : Theme.fg) : (foc ? #00000024 : Theme.track);
-                Rectangle {
-                    x: r.on ? 42px : 6px; width: 36px; height: 36px; border-radius: 18px;
-                    background: r.on ? (foc ? Theme.fg : Theme.bg) : Theme.mid;
-                    animate x { duration: Theme.quick; easing: Theme.ease; }
-                }
+            Text {
+                min-width: 300px; text: r.value; font-size: Theme.body; horizontal-alignment: center; vertical-alignment: center; color: soft;
+                animate color { duration: Theme.glide; easing: Theme.ease; }
             }
-            if r.kind == 2: Rectangle {
-                x: parent.width - 40px - 390px; width: 390px;
-                Rectangle {
-                    x: 0; width: 280px; height: 6px; border-radius: 3px; background: foc ? #00000024 : Theme.track; clip: true;
-                    Rectangle { x: 0; width: parent.width * r.fraction; background: ink; animate width { duration: 120ms; } }
-                }
-                Text { x: parent.width - self.width; text: r.value; font-size: Theme.body; color: soft; }
+            Text {
+                text: "›"; font-size: Theme.body; vertical-alignment: center; color: soft; opacity: foc ? (r.at-end ? 0.25 : 1) : 0;
+                animate color, opacity { duration: Theme.glide; easing: Theme.ease; }
             }
-            if r.kind == 3: Text { x: parent.width - 40px - self.width; text: r.value; font-size: Theme.body; color: soft; }
+        }
+        if r.kind == 1: Rectangle {
+            x: parent.width - 40px - 84px; width: 84px; height: 48px; border-radius: 24px;
+            background: r.on ? (foc ? Theme.on-focus : Theme.fg) : (foc ? #00000024 : Theme.track);
+            animate background { duration: Theme.glide; easing: Theme.ease; }
+            Rectangle {
+                x: r.on ? 42px : 6px; width: 36px; height: 36px; border-radius: 18px;
+                background: r.on ? (foc ? Theme.focus-solid : Theme.bg) : Theme.mid;
+                animate x { duration: Theme.quick; easing: Theme.spring; }
+                animate background { duration: Theme.glide; easing: Theme.ease; }
+            }
+        }
+        if r.kind == 2: Rectangle {
+            x: parent.width - 40px - 390px; width: 390px;
+            Rectangle {
+                x: 0; width: 280px; height: 6px; border-radius: 3px; background: foc ? #00000024 : Theme.track; clip: true;
+                Rectangle { x: 0; width: parent.width * r.fraction; background: ink; animate width { duration: 120ms; } }
+            }
+            Text { x: parent.width - self.width; text: r.value; font-size: Theme.body; color: soft; }
+        }
+        // 3 = Info, 4 = Text (am Fernseher wie Info; ✕ öffnet die Tastatur, auf der Tafel ein Eingabefeld)
+        if r.kind == 3 || r.kind == 4: Text {
+            x: parent.width - 40px - self.width; text: r.value; font-size: Theme.body; color: soft;
+            animate color { duration: Theme.glide; easing: Theme.ease; }
         }
     }
 }
 
 // ---------- Energie: gleiche Form wie der Startbildschirm ----------
 export component PowerView inherits Rectangle {
+    in property <float> enter: 1;
     in property <[PowerItem]> items;
     in property <int> index;
     in property <bool> holding;
     in property <bool> hold-item;
     property <float> progress: root.holding ? 1 : 0;
     animate progress { duration: root.holding ? 1200ms : 150ms; easing: linear; }
+    property <float> cap: Theme.curve(Motion.at(root.enter, 1.5, Theme.gap, Theme.span));
 
     Rectangle {
         x: 960px - (root.index * 236px + 84px); y: 330px; width: root.items.length * 236px; height: 168px;
-        animate x { duration: Theme.slide; easing: Theme.ease; }
-        for p[i] in root.items: Tile {
-            x: i * 236px; y: 0; icon: p.icon; current: i == root.index; focused: i == root.index;
-            opacity: Fade.by(abs(i - root.index));
-            animate opacity { duration: Theme.slide; easing: Theme.ease; }
+        animate x { duration: Theme.slide; easing: Theme.spring; }
+        for p[i] in root.items: slot := Rectangle {
+            property <float> a: Motion.at(root.enter, abs(i - root.index), Theme.gap, Theme.span);
+            x: i * 236px; y: (1 - Theme.curve(self.a)) * Theme.rise; width: 168px; height: 168px;
+            opacity: Math.min(1, self.a * 2.5);
+            Tile {
+                icon: p.icon; current: i == root.index; focused: i == root.index;
+                appear: Theme.curve(slot.a);
+                opacity: Fade.by(abs(i - root.index));
+                animate opacity { duration: Theme.slide; easing: Theme.ease; }
+            }
         }
     }
     Caption {
-        y: 588px;
+        y: 588px + (1 - root.cap) * Theme.rise * 0.6;
+        opacity: Math.clamp(root.cap, 0, 1);
         title: root.index < root.items.length ? root.items[root.index].title : "";
         sub: root.index < root.items.length ? root.items[root.index].sub : "";
     }
@@ -147,75 +215,267 @@ export component PowerView inherits Rectangle {
 
 // ---------- Spiele-Ordner: Cover hochkant, Fokus fest in der Mitte ----------
 export component GamesView inherits Rectangle {
+    in property <float> enter: 1;
     in property <[HomeItem]> items;
     in property <int> index;
+    in property <string> empty;          // Text, wenn das Regal leer ist
     property <length> cw: 250px;
     property <length> ch: 375px;
     property <length> pitch: 292px;
+    property <float> cap: Theme.curve(Motion.at(root.enter, 1.5, Theme.gap, Theme.span));
 
     if root.items.length == 0: Text {
-        x: 0; y: 470px; width: 1920px; text: "Keine installierten Steam-Spiele gefunden";
+        x: 0; y: 470px; width: 1920px; text: root.empty;
         font-size: Theme.body; color: Theme.mid; horizontal-alignment: center;
     }
-    Rectangle {
+    // wie HomeRail: Staffelung am gleitenden Regal messen, nicht am Ziel-Index
+    property <float> pos: (960px - root.cw / 2 - shelf.x) / root.pitch;
+    shelf := Rectangle {
         x: 960px - (root.index * root.pitch + root.cw / 2);
         y: 214px; width: root.items.length * root.pitch; height: root.ch;
-        animate x { duration: Theme.slide; easing: Theme.ease; }
-        for g[i] in root.items: Tile {
-            x: i * root.pitch; y: 0; w: root.cw; h: root.ch; zoom: 1.07;
-            label: g.title; icon: -1; cover: g.cover; has-cover: g.has-cover; running: g.running;
-            focused: i == root.index;
-            opacity: Fade.by(abs(i - root.index));
-            animate opacity { duration: Theme.slide; easing: Theme.ease; }
+        animate x { duration: Theme.slide; easing: Theme.spring; }
+        for g[i] in root.items: slot := Rectangle {
+            property <float> a: root.enter >= 1 ? 1 : Motion.at(root.enter, abs(i - root.pos), Theme.gap, Theme.span);
+            x: i * root.pitch; y: (1 - Theme.curve(self.a)) * Theme.rise; width: root.cw; height: root.ch;
+            opacity: Math.min(1, self.a * 2.5);
+            Tile {
+                w: root.cw; h: root.ch; zoom: 1.07;
+                label: g.title; icon: -1; cover: g.cover; has-cover: g.has-cover; running: g.running;
+                focused: i == root.index;
+                appear: Theme.curve(slot.a);
+                opacity: Fade.by(abs(i - root.index));
+                animate opacity { duration: Theme.slide; easing: Theme.ease; }
+            }
         }
     }
     Caption {
-        y: 660px;
+        y: 660px + (1 - root.cap) * Theme.rise * 0.6;
+        opacity: Math.clamp(root.cap, 0, 1);
         title: root.index < root.items.length ? root.items[root.index].title : "";
         sub: root.index < root.items.length ? root.items[root.index].sub : "";
     }
 }
 
-// ---------- Umschalter (PS-Taste): geöffnete Apps nebeneinander, fest in der Mitte ----------
+// ---------- Umschalter (PS-Taste): offene Apps nebeneinander ----------
+// Mehrere Fenster einer App stehen nebeneinander auf einer gemeinsamen Fläche (`groups`).
+// Passt alles auf den Bildschirm, steht die Reihe in der Mitte; sonst bleibt der Fokus in der Mitte.
+export struct SwitchGroup { start: int, len: int }
+
 export component SwitchView inherits Rectangle {
+    in property <float> enter: 1;
     in property <[HomeItem]> items;
+    in property <[SwitchGroup]> groups;
     in property <int> index;
+    in property <NowPlaying> now;        // Läuft gerade: □ Pause/Weiter, L1/R1 Titel zurück/weiter
     property <length> pitch: 248px;
     property <length> size: 176px;
+    property <length> total: root.items.length * root.pitch - (root.pitch - root.size);
+    property <float> cap: Theme.curve(Motion.at(root.enter, 1.5, Theme.gap, Theme.span));
 
     Rectangle {
-        x: (1920px - (root.items.length * root.pitch - (root.pitch - root.size))) / 2;
+        x: root.total <= 1720px ? (1920px - root.total) / 2 : 960px - (root.index * root.pitch + root.size / 2);
         y: 330px; width: root.items.length * root.pitch; height: root.size;
-        for it[i] in root.items: Tile {
-            x: i * root.pitch; y: 0; w: root.size; h: root.size; icon-size: 64px;
-            icon: it.has-cover ? -1 : it.icon; label: it.title; cover: it.cover; has-cover: it.has-cover;
-            tint: it.tint; running: it.running;
-            current: i == root.index; focused: i == root.index;
+        animate x { duration: Theme.slide; easing: Theme.spring; }
+        for g in root.groups: Rectangle {
+            property <float> a: Theme.curve(Motion.at(root.enter, 0.5, Theme.gap, Theme.span));
+            x: g.start * root.pitch - 22px; y: -22px + (1 - self.a) * Theme.rise;
+            width: g.len * root.pitch - (root.pitch - root.size) + 44px; height: root.size + 56px;
+            border-radius: root.size * 0.26 + 22px;
+            opacity: Math.clamp(self.a * 2, 0, 1);
+            background: Theme.low; border-width: Theme.edge-w; border-color: Theme.edge;
+        }
+        for it[i] in root.items: slot := Rectangle {
+            property <float> a: Motion.at(root.enter, abs(i - root.index), Theme.gap, Theme.span);
+            x: i * root.pitch; y: (1 - Theme.curve(self.a)) * Theme.rise; width: root.size; height: root.size;
+            opacity: Math.min(1, self.a * 2.5);
+            Tile {
+                w: root.size; h: root.size; icon-size: 64px;
+                icon: it.has-cover ? -1 : it.icon; label: it.title; cover: it.cover; has-cover: it.has-cover;
+                tint: it.tint; running: it.running;
+                current: i == root.index; focused: i == root.index;
+                appear: Theme.curve(slot.a);
+                opacity: root.total <= 1720px ? 1 : Fade.by(abs(i - root.index));
+            }
         }
     }
     Caption {
-        y: 588px;
+        y: 588px + (1 - root.cap) * Theme.rise * 0.6;
+        opacity: Math.clamp(root.cap, 0, 1);
         title: root.index < root.items.length ? root.items[root.index].title : "";
         sub: root.index < root.items.length ? root.items[root.index].sub : "";
     }
+    // Läuft gerade: auf einer ruhigen Fläche unter der Reihe
+    property <float> now-a: Theme.curve(Motion.at(root.enter, 2.5, Theme.gap, Theme.span));
+    if root.now.shown: Surface {
+        rest: Theme.low;
+        x: (1920px - self.width) / 2; y: 744px + (1 - root.now-a) * Theme.rise * 0.6;
+        width: card.width + 64px; height: 132px; border-radius: 36px;
+        opacity: Math.clamp(root.now-a, 0, 1);
+        card := NowCard { x: 32px; y: 18px; now: root.now; art: 96px; max-text: 720px; }
+    }
 }
 
-// ---------- Übergang beim App-Start ----------
+// ---------- App-Start: die gewählte Kachel (bzw. das Cover) fliegt in die Mitte und wird zur Karte ----------
+// Solange die App lädt, laufen Ringe von der Karte weg (Aero: sie atmet). Ist die App da, macht Rust aus der
+// Karte einen Morph in den Bildschirm (motion.slint) und blendet SofaOS aus.
 export component LaunchView inherits Rectangle {
+    in property <float> enter: 1;
+    in property <Place> from;                     // woher (Bühnen-Koordinaten); Breite 0 = aus der Mitte
     in property <int> icon;
+    in property <color> tint;                   // Markenfarbe; durchsichtig = Akzent des Designs
+    in property <image> cover;
+    in property <bool> has-cover;
     in property <string> title;
     in property <string> sub;
-    property <float> p: 0;
-    animate p { duration: 1400ms; easing: Theme.ease; }
-    init => { p = 1; }
-    Rectangle {
-        x: 960px - 84px; y: 280px; width: 168px; height: 168px; border-radius: 44px; background: Theme.fg;
-        Icon { icon: root.icon; width: 60px; height: 60px; colorize: Theme.bg; }
+    property <color> brand: root.tint.alpha == 0 ? Theme.accent : root.tint;
+    // Ziel: Karte mittig (Cover hochkant)
+    property <length> cw: root.has-cover ? 240px : 200px;
+    property <length> ch: root.has-cover ? 360px : 200px;
+    property <length> cr: root.has-cover ? 18px : 52px;
+    property <length> mid-y: 370px;
+    property <bool> none: root.from.w <= 0px;
+    property <length> fx: root.none ? 960px - root.cw * 0.3 : root.from.x;
+    property <length> fy: root.none ? root.mid-y - root.ch * 0.3 : root.from.y;
+    property <length> fw: root.none ? root.cw * 0.6 : root.from.w;
+    property <length> fh: root.none ? root.ch * 0.6 : root.from.h;
+    property <length> fr: root.none ? root.cr * 0.6 : root.from.r;
+    property <float> e: Theme.curve(Motion.at(root.enter, 0, 0, 0.6));
+    // Aero atmet beim Warten (nur „voll“: animation-tick zeichnet laufend)
+    property <float> breathe: Appearance.lively && Theme.motion == 1 ? 0.025 * Math.sin(animation-tick() / 1500ms * 1turn) : 0;
+    property <length> kw: (root.fw + (root.cw - root.fw) * root.e) * (1 + root.breathe);
+    property <length> kh: (root.fh + (root.ch - root.fh) * root.e) * (1 + root.breathe);
+    property <length> kx: root.fx + (960px - root.cw / 2 - root.fx) * root.e + (root.cw * root.e + root.fw * (1 - root.e) - root.kw) / 2;
+    property <length> ky: root.fy + (root.mid-y - root.ch / 2 - root.fy) * root.e + (root.ch * root.e + root.fh * (1 - root.e) - root.kh) / 2;
+    property <float> txt-a: Theme.curve(Motion.at(root.enter, 2.5, Theme.gap, Theme.span));
+
+    // Warten: zwei Ringe laufen von der Karte weg
+    if Appearance.lively: Rectangle {
+        for k in 2: Rectangle {
+            property <float> ph: Math.mod(animation-tick() / 1700ms + k * 0.5, 1.0);
+            property <length> grow: 150px * Motion.out(self.ph);
+            x: 960px - root.cw / 2 - self.grow / 2; y: root.mid-y - root.ch / 2 - self.grow / 2;
+            width: root.cw + self.grow; height: root.ch + self.grow;
+            border-radius: root.cr + self.grow / 2;
+            border-width: 3px; border-color: Theme.motion == 1 ? #FFFFFF : Theme.motion == 2 ? Theme.accent : Theme.fg;
+            opacity: 0.4 * (1 - self.ph) * Math.clamp((root.enter - 0.5) * 4, 0, 1);
+        }
     }
-    Text { x: 0; y: 488px; width: 1920px; text: root.title; font-size: Theme.big; font-weight: 600; letter-spacing: Theme.tight; color: Theme.fg; horizontal-alignment: center; }
-    Text { x: 0; y: 554px; width: 1920px; text: root.sub; font-size: Theme.body; color: Theme.mid; horizontal-alignment: center; }
+    // Karte
     Rectangle {
-        x: 840px; y: 640px; width: 240px; height: 6px; border-radius: 3px; background: Theme.low2; clip: true;
-        Rectangle { x: 0; width: parent.width * root.p; background: Theme.fg; }
+        x: root.kx; y: root.ky; width: root.kw; height: root.kh;
+        border-radius: root.fr + (root.cr - root.fr) * root.e;
+        clip: true;
+        background: root.has-cover ? Theme.low2
+            : Theme.brand-fill ? Paint.jelly(root.brand, Icons.logo(Theme.icons, root.icon))
+            : Theme.focus;
+        border-width: root.has-cover ? 0px : Theme.edge-w; border-color: Theme.edge;
+        drop-shadow-blur: Theme.glow.alpha > 0 ? 34px : 0px; drop-shadow-color: Theme.glow;
+        if root.has-cover: Image { width: parent.width; height: parent.height; source: root.cover; image-fit: ImageFit.cover; }
+        Gloss { r: parent.border-radius; on: Theme.gloss && !root.has-cover; }
+        if !root.has-cover: Icon {
+            icon: root.icon; width: parent.width * 0.38 * Icons.scale(Theme.icons, root.icon); height: self.width;
+            ink: Theme.focus-ink(root.brand);
+        }
+    }
+    Text {
+        x: 0; y: root.mid-y + root.ch / 2 + 44px + (1 - root.txt-a) * Theme.rise * 0.6; width: 1920px;
+        opacity: Math.clamp(root.txt-a, 0, 1);
+        text: root.title; font-size: Theme.big; font-weight: Theme.strong; letter-spacing: Theme.tight; color: Theme.fg; horizontal-alignment: center;
+    }
+    Text {
+        x: 0; y: root.mid-y + root.ch / 2 + 110px + (1 - root.txt-a) * Theme.rise * 0.6; width: 1920px;
+        opacity: Math.clamp(root.txt-a, 0, 1) * 1;
+        text: root.sub; font-size: Theme.body; color: Theme.mid; horizontal-alignment: center;
+    }
+}
+
+// ---------- Design: Vorschau-Karten, Fokus fest in der Mitte; das Design gilt beim Blättern sofort ----------
+
+// Karte: verkleinerter Startbildschirm in Farben, Material, Icons und Schrift des Designs
+component DesignCard inherits Rectangle {
+    in property <Look> look;
+    in property <image> thumb;                  // verkleinertes Hintergrundbild (nur bei backdrop > 0)
+    in property <bool> focused;
+    in property <bool> active;
+    width: 560px; height: 315px;
+    transform-scale: root.focused ? 1.07 : 1.0;
+    animate transform-scale { duration: Theme.quick; easing: Theme.ease; }
+
+    // Fokus-Ring (wie bei Covern)
+    Rectangle {
+        x: -10px; y: -10px; width: parent.width + 20px; height: parent.height + 20px;
+        border-radius: 34px; border-width: 4px; border-color: Theme.fg;
+        drop-shadow-blur: Theme.glow.alpha > 0 ? 24px : 0px; drop-shadow-color: Theme.glow;
+        opacity: root.focused ? 1 : 0;
+        animate opacity { duration: Theme.quick; }
+    }
+    Rectangle {
+        border-radius: 24px; clip: true; background: root.look.bg;
+        if root.look.backdrop > 0: Image { width: parent.width; height: parent.height; source: root.thumb; image-fit: fill; }
+        // Leiste: Spiele, Steam, YouTube (fokussiert, mit Markenfarbe), Web, Musik
+        for k[j] in [26, 27, 1, 2, 3]: Rectangle {
+            property <bool> foc: j == 2;
+            property <color> brand: foc ? #E62117 : root.look.accent;
+            x: 250px + (j - 2) * 84px; y: 66px; width: 60px; height: 60px; border-radius: 16px;
+            transform-scale: foc ? 1.12 : 1.0;
+            opacity: Fade.by(abs(j - 2));
+            background: !foc ? root.look.low
+                : root.look.brand-fill ? Paint.jelly(brand, Icons.logo(root.look.icons, k))
+                : root.look.focus;
+            border-width: root.look.edge.alpha > 0 ? 1.5px : 0px; border-color: root.look.edge;
+            drop-shadow-blur: foc && root.look.glow.alpha > 0 ? 14px : 0px; drop-shadow-color: root.look.glow;
+            Gloss { r: 16px; strength: foc ? 1 : 0.45; on: root.look.gloss; }
+            Icon {
+                icon: k; pack: root.look.icons; width: 26px * Icons.scale(root.look.icons, k); height: self.width;
+                ink: foc ? (root.look.brand-ink ? brand : root.look.on-focus) : root.look.mid;
+            }
+        }
+        Text {
+            x: 0; y: 160px; width: parent.width; horizontal-alignment: center;
+            text: "YouTube"; font-family: root.look.font; font-weight: root.look.strong; font-size: 30px; color: root.look.fg;
+        }
+        Text {
+            x: 0; y: 202px; width: parent.width; horizontal-alignment: center;
+            text: "Fernsehansicht"; font-family: root.look.font; font-size: 20px; color: root.look.mid;
+        }
+    }
+    // gespeichertes Design: Punkt unter der Karte (wie „läuft gerade“)
+    Rectangle {
+        x: (parent.width - 10px) / 2; y: parent.height + 24px; width: 10px; height: 10px; border-radius: 5px;
+        background: root.focused ? Theme.fg : Theme.mid;
+        visible: root.active;
+    }
+}
+
+export component DesignView inherits Rectangle {
+    in property <float> enter: 1;
+    in property <[image]> thumbs;               // je Design (Reihenfolge wie Looks.all)
+    in property <int> index;
+    in property <int> active;                   // gespeichertes Design
+    property <length> cw: 560px;
+    property <length> pitch: 640px;
+    property <float> cap: Theme.curve(Motion.at(root.enter, 1.5, Theme.gap, Theme.span));
+
+    Rectangle {
+        x: 960px - (root.index * root.pitch + root.cw / 2);
+        y: 230px; width: Looks.all.length * root.pitch; height: 315px;
+        animate x { duration: Theme.slide; easing: Theme.spring; }
+        for lk[i] in Looks.all: Rectangle {
+            property <float> a: Theme.curve(Motion.at(root.enter, abs(i - root.index), Theme.gap, Theme.span));
+            x: i * root.pitch; y: (1 - self.a) * Theme.rise; width: root.cw; height: 315px;
+            opacity: Math.clamp(self.a * 2.5, 0, 1);
+            DesignCard {
+                look: lk; thumb: root.thumbs[i];
+                focused: i == root.index; active: i == root.active;
+                opacity: Fade.by(abs(i - root.index));
+                animate opacity { duration: Theme.slide; easing: Theme.ease; }
+            }
+        }
+    }
+    Caption {
+        y: 630px + (1 - root.cap) * Theme.rise * 0.6;
+        opacity: Math.clamp(root.cap, 0, 1);
+        title: Looks.all[root.index].name;
+        sub: Looks.all[root.index].sub;
     }
 }

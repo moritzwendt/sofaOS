@@ -1,28 +1,146 @@
-import { Theme, Icon } from "theme.slint";
+import { Theme, Icon, Icons, Motion, Appearance, Paint } from "theme.slint";
+
+// Fokus-Bewegung aller Bedienflächen (Kachel, Punkt, Pille): Sie wachsen über ihre echte Größe – nicht über
+// transform-scale, das der Software-Renderer ignoriert. Wie sie wachsen (ruhig, federnd, fließend), bestimmt das Design
+// über Theme.spring – Glas bleibt dabei formfest (kein Wabbeln).
 
 export struct Hint { glyph: string, label: string, icon: int }
 
 // Eintrag für Leisten (Start, Spiele, Umschalter): Icon oder Cover-Bild, Markenfarbe, läuft gerade?
-export struct HomeItem { title: string, sub: string, icon: int, tint: color, running: bool, cover: image, has-cover: bool }
+// tint durchsichtig = keine Markenfarbe (dann gilt die Akzentfarbe des Designs)
+// count = offene Fenster der App (ab zwei als Stapel angedeutet)
+export struct HomeItem { title: string, sub: string, icon: int, tint: color, running: bool, cover: image, has-cover: bool, count: int }
 
-// Kopfzeile: links Titel (oder Uhrzeit), rechts Uhrzeit bzw. Status
+// Glanzlicht (nur wenn das Design es will): obere Hälfte einer Fläche, folgt deren Rundung.
+// Liegt über der Fläche, aber unter Schrift und Icons.
+export component Gloss inherits Rectangle {
+    in property <length> r;                     // Rundung der Fläche darunter
+    in property <float> strength: 1;
+    in property <bool> on: Theme.gloss;         // Design-Vorschau setzt es für ihr Design
+    property <length> rr: max(0px, root.r - 3px);
+    visible: root.on;
+    // füllt die Fläche (ohne eigene Größe); das Licht liegt in der oberen Hälfte
+    Rectangle {
+        x: 3px; y: 3px; width: root.width - 6px; height: root.height * 0.5 - 3px;
+        border-top-left-radius: root.rr;
+        border-top-right-radius: root.rr;
+        border-bottom-left-radius: root.rr * 0.35;
+        border-bottom-right-radius: root.rr * 0.35;
+        background: @linear-gradient(180deg, Colors.white.with-alpha(0.62 * root.strength) 0%, Colors.white.with-alpha(0.1 * root.strength) 100%);
+    }
+}
+
+// Fläche eines Bedienelements mit dem Material des Designs (Fokus-Fläche, Glaskante, Glanz, Leuchten).
+// Form und Größe legt der Aufrufer fest – ein Design ändert sie nie.
+export component Surface inherits Rectangle {
+    in property <bool> focused;
+    in property <color> rest: transparent;      // Fläche ohne Fokus
+    property <bool> solid: root.focused || root.rest.alpha > 0;
+    background: root.focused ? Theme.focus : root.rest;
+    border-width: root.solid ? Theme.edge-w : 0px;
+    border-color: Theme.edge;
+    drop-shadow-blur: root.focused && Theme.glow.alpha > 0 ? 26px : 0px;
+    drop-shadow-color: Theme.glow;
+    animate background { duration: Theme.quick; }
+    Gloss { r: root.border-radius; strength: root.focused ? 1 : 0.45; on: Theme.gloss && root.solid; }
+    @children
+}
+
+// Läuft gerade (media.rs): Titel, Interpret, Cover, spielt/pausiert; source = „Spotify“, „YouTube“, „Brave“;
+// icon = Icon der Quelle (ohne Cover)
+export struct NowPlaying { shown: bool, title: string, artist: string, source: string, icon: int, cover: image, has-cover: bool, playing: bool }
+// Wetter (weather.rs): Icon (35–41), „12°“, „bewölkt“, „6° / 14°“, Ort
+export struct Weather { shown: bool, icon: int, temp: string, text: string, range: string, place: string }
+
+// Was gerade läuft: Cover (oder Noten-Icon), Titel, Interpret · Quelle, ▶/❚❚
+export component NowCard inherits Rectangle {
+    in property <NowPlaying> now;
+    in property <length> art: 96px;
+    in property <length> max-text: 900px;
+    height: root.art;
+    width: l.preferred-width;
+    l := HorizontalLayout {
+        spacing: 28px;
+        Rectangle {
+            width: root.art; height: root.art; border-radius: root.art * 0.18; clip: true;
+            background: Theme.low2; border-width: Theme.edge-w; border-color: Theme.edge;
+            if root.now.has-cover: Image { width: parent.width; height: parent.height; source: root.now.cover; image-fit: ImageFit.cover; }
+            if !root.now.has-cover: Icon { icon: root.now.icon; width: root.art * 0.42 * Icons.scale(Theme.icons, root.now.icon); height: self.width; ink: Theme.mid; }
+        }
+        VerticalLayout {
+            alignment: center; spacing: 4px;
+            HorizontalLayout {
+                spacing: 14px;
+                VerticalLayout { alignment: center; Icon { icon: root.now.playing ? 8 : 9; width: 26px; height: 26px; ink: Theme.mid; } }
+                Text {
+                    text: root.now.title; max-width: root.max-text; overflow: elide;
+                    font-size: Theme.body; font-weight: Theme.strong; color: Theme.fg;
+                }
+            }
+            Text {
+                text: root.now.artist == "" ? root.now.source : root.now.artist + "  ·  " + root.now.source;
+                max-width: root.max-text + 40px; overflow: elide;
+                font-size: Theme.small; color: Theme.mid;
+            }
+        }
+    }
+}
+
+// Lautstärke-Anzeige oben mittig (L2/R2 in SofaOS): Lautsprecher, Balken, Zahl
+export component VolumeOsd inherits Surface {
+    in property <int> level;
+    in property <bool> shown;
+    rest: Theme.low2;
+    x: (1920px - self.width) / 2; y: root.shown ? 54px : 30px;
+    width: 470px; height: 64px; border-radius: 32px;
+    opacity: root.shown ? 1 : 0;
+    animate y { duration: Theme.pop; easing: Theme.spring; }
+    animate opacity { duration: 220ms; easing: Theme.ease; }
+    HorizontalLayout {
+        padding-left: 26px; padding-right: 28px; spacing: 20px;
+        VerticalLayout { alignment: center; Icon { icon: 31; width: 32px; height: 32px; ink: Theme.fg; } }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 6px; border-radius: 3px; background: Theme.track; clip: true;
+                Rectangle {
+                    x: 0; width: parent.width * Math.clamp(root.level / 100, 0, 1); background: Theme.fg;
+                    animate width { duration: 120ms; }
+                }
+            }
+        }
+        Text { width: 52px; text: root.level; font-size: Theme.small; font-weight: Theme.strong; color: Theme.fg; horizontal-alignment: right; vertical-alignment: center; }
+    }
+}
+
+// Kopfzeile: links Titel (oder Uhrzeit), rechts Uhrzeit bzw. Status; `note` = Ausschalt-Timer („Aus in 28 min“)
 export component TopBar inherits Rectangle {
     in property <string> title;
     in property <string> right;
+    in property <string> note;
     in property <bool> status-icons;
+    property <float> a: 0;
+    animate a { duration: Theme.pop; easing: Theme.ease; }
+    init => { root.a = 1; }
+    opacity: root.a;
     x: 96px; y: 54px; width: 1728px; height: 64px;
     Text {
         x: 0; y: 0; height: parent.height;
-        text: root.title; color: Theme.fg; font-size: Theme.big; font-weight: 600; letter-spacing: Theme.tight;
+        text: root.title; color: Theme.fg; font-size: Theme.big; font-weight: Theme.strong; letter-spacing: Theme.tight;
         vertical-alignment: center;
     }
     HorizontalLayout {
         x: parent.width - self.width; y: 0; width: self.preferred-width; height: parent.height;
         spacing: 12px;
+        if root.note != "": HorizontalLayout {
+            spacing: 10px; padding-right: 22px;
+            VerticalLayout { alignment: center; Icon { icon: 32; width: 30px; height: 30px; ink: Theme.mid; } }
+            Text { text: root.note; color: Theme.mid; font-size: Theme.small; vertical-alignment: center; }
+        }
         // Controller-Symbol nur, wenn einer verbunden ist (dann steht rechts der Akkustand)
         if root.status-icons && root.right != "": VerticalLayout {
             alignment: center;
-            Icon { icon: 0; width: 34px; height: 34px; colorize: Theme.mid; }
+            Icon { icon: 0; width: 34px; height: 34px; ink: Theme.mid; }
         }
         Text { text: root.right; color: Theme.mid; font-size: Theme.small; vertical-alignment: center; }
     }
@@ -36,11 +154,11 @@ export component Hints inherits Rectangle {
         alignment: center; spacing: 40px;
         for h in root.hints: HorizontalLayout {
             spacing: 12px;
-            Rectangle {
+            Surface {
                 width: h.icon >= 0 ? 40px : max(40px, glyph.preferred-width + 22px); height: 40px;
-                border-radius: 20px; background: Theme.low2;
-                glyph := Text { visible: h.icon < 0; text: h.glyph; color: Theme.fg; font-size: 20px; font-weight: 600; }
-                Icon { icon: h.icon; width: 22px; height: 22px; colorize: Theme.fg; }
+                border-radius: 20px; rest: Theme.low2;
+                glyph := Text { visible: h.icon < 0; text: h.glyph; color: Theme.fg; font-size: 20px; font-weight: Theme.strong; }
+                Icon { icon: h.icon; width: 22px; height: 22px; ink: Theme.fg; }
             }
             Text { text: h.label; color: Theme.mid; font-size: Theme.small; vertical-alignment: center; }
         }
@@ -52,17 +170,32 @@ export component Dot inherits Rectangle {
     in property <int> icon;
     in property <bool> current;
     in property <bool> focused;
-    in property <color> tint: Theme.bg;
+    in property <color> tint: transparent;
     in property <length> size: 168px;
     in property <length> icon-size: 60px;
-    width: size; height: size; border-radius: size / 2;
-    background: focused ? Theme.fg : current ? Theme.low2 : Theme.low;
-    transform-scale: focused ? 1.12 : 1.0;
-    animate background { duration: Theme.quick; }
-    animate transform-scale { duration: Theme.quick; easing: Theme.ease; }
-    Icon {
-        icon: root.icon; width: root.icon-size; height: root.icon-size;
-        colorize: root.focused ? root.tint : root.current ? Theme.fg : Theme.mid;
+    in property <float> appear: 1;              // Öffnen der Ansicht (gestaffelt): Aero bläst den Punkt auf
+    property <color> brand: root.tint.alpha == 0 ? Theme.accent : root.tint;
+    property <bool> jelly: root.focused && Theme.brand-fill;
+    property <bool> logo: Icons.logo(Theme.icons, root.icon);
+    property <float> g: root.focused ? 1 : 0;
+    animate g { duration: Theme.quick; easing: Theme.spring; }
+    property <float> s: (1 + 0.12 * root.g) * (1 - (1 - root.appear) * Theme.inflate);
+    width: size; height: size;
+    Rectangle {
+        width: root.size * root.s; height: root.size * root.s;
+        x: (root.size - self.width) / 2; y: (root.size - self.height) / 2;
+        border-radius: Math.min(self.width, self.height) / 2;
+        background: root.jelly ? Paint.jelly(root.brand, root.logo)
+            : root.focused ? Theme.focus : root.current ? Theme.low2 : Theme.low;
+        border-width: Theme.edge-w; border-color: Theme.edge;
+        drop-shadow-blur: root.focused && Theme.glow.alpha > 0 ? 30px : 0px;
+        drop-shadow-color: Theme.glow;
+        animate background { duration: Theme.quick; }
+        Gloss { r: Math.min(parent.width, parent.height) / 2; strength: root.focused ? 1 : 0.45; }
+        Icon {
+            icon: root.icon; width: root.icon-size * root.s * Icons.scale(Theme.icons, root.icon); height: self.width;
+            ink: root.focused ? Theme.focus-ink(root.brand) : root.current ? Theme.fg : Theme.mid;
+        }
     }
 }
 
@@ -72,7 +205,7 @@ export component Tile inherits Rectangle {
     in property <string> label;          // ohne Icon und Cover: Name als Text
     in property <image> cover;
     in property <bool> has-cover;
-    in property <color> tint: Theme.bg;
+    in property <color> tint: transparent;
     in property <bool> current;
     in property <bool> focused;
     in property <bool> running;
@@ -80,62 +213,129 @@ export component Tile inherits Rectangle {
     in property <length> h: 168px;
     in property <length> icon-size: 60px;
     in property <float> zoom: 1.12;
+    in property <int> stack;             // offene Fenster der App: ab zwei liegen Karten dahinter
+    in property <float> appear: 1;       // Öffnen der Ansicht (gestaffelt, 0..1): Aero bläst die Kachel auf
     property <bool> art: root.has-cover || root.icon < 0;
-    property <length> r: root.art ? 18px : min(root.w, root.h) * 0.26;
+    property <color> brand: root.tint.alpha == 0 ? Theme.accent : root.tint;
+    // Design mit Markenfarb-Füllung: die fokussierte Kachel wird zur glänzenden Fläche in Markenfarbe
+    property <bool> jelly: root.focused && !root.art && Theme.brand-fill;
+    property <bool> logo: Icons.logo(Theme.icons, root.icon);
+    property <float> g: root.focused ? 1 : 0;
+    animate g { duration: Theme.quick; easing: Theme.spring; }
+    property <float> s: (1 + (root.zoom - 1) * root.g) * (1 - (1 - root.appear) * Theme.inflate);
+    property <length> r: (root.art ? 18px : min(root.w, root.h) * 0.26) * root.s;
     width: w; height: h;
-    transform-scale: focused ? zoom : 1.0;
-    animate transform-scale { duration: Theme.quick; easing: Theme.ease; }
 
-    // Fokus-Ring für Cover (eine weiße Fläche würde das Bild verdecken)
+    // Fläche in ihrer aktuellen Größe (wächst um die Mitte)
     Rectangle {
-        x: -9px; y: -9px; width: parent.width + 18px; height: parent.height + 18px;
-        border-radius: root.r + 9px; border-width: 4px; border-color: Theme.fg;
-        opacity: root.focused && root.art ? 1 : 0;
-        animate opacity { duration: Theme.quick; }
-    }
-    Rectangle {
-        border-radius: root.r; clip: true;
-        background: root.art ? Theme.low2 : root.focused ? Theme.fg : root.current ? Theme.low2 : Theme.low;
-        animate background { duration: Theme.quick; }
-        if root.has-cover: Image { width: parent.width; height: parent.height; source: root.cover; image-fit: ImageFit.cover; }
-        if !root.has-cover && root.icon < 0: Text {
-            x: 20px; width: parent.width - 40px;
-            text: root.label; color: Theme.fg; font-size: Theme.small; font-weight: 600;
-            wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center;
+        width: root.w * root.s; height: root.h * root.s;
+        x: (root.w - self.width) / 2; y: (root.h - self.height) / 2;
+
+        // mehrere Fenster offen: Karten hinter der Kachel (oberer Rand schaut hervor) – wie ein kleiner Stapel
+        for k[j] in [2, 1]: Rectangle {
+            x: k * 16px * root.s; y: k * -11px * root.s; width: parent.width - k * 32px * root.s; height: parent.height;
+            border-radius: root.r; background: root.focused ? Theme.low2 : Theme.low;
+            border-width: Theme.edge-w; border-color: Theme.edge;
+            opacity: root.stack > k && !root.art ? (k == 1 ? 1 : 0.6) : 0;
+            animate opacity { duration: Theme.quick; }
         }
-        if !root.has-cover && root.icon >= 0: Icon {
-            icon: root.icon; width: root.icon-size; height: root.icon-size;
-            colorize: root.focused ? root.tint : root.current ? Theme.fg : Theme.mid;
+        // Fokus-Ring für Cover (eine weiße Fläche würde das Bild verdecken)
+        Rectangle {
+            x: -9px; y: -9px; width: parent.width + 18px; height: parent.height + 18px;
+            border-radius: root.r + 9px; border-width: 4px; border-color: Theme.fg;
+            drop-shadow-blur: root.focused && root.art && Theme.glow.alpha > 0 ? 24px : 0px;
+            drop-shadow-color: Theme.glow;
+            opacity: root.focused && root.art ? 1 : 0;
+            animate opacity { duration: Theme.quick; }
         }
-    }
-    // läuft gerade: kleiner Punkt unter der Kachel
-    Rectangle {
-        x: (parent.width - 8px) / 2; y: parent.height + 16px; width: 8px; height: 8px; border-radius: 4px;
-        background: root.focused ? Theme.fg : Theme.mid;
-        visible: root.running;
+        Rectangle {
+            border-radius: root.r; clip: true;
+            background: root.art ? Theme.low2
+                : root.jelly ? Paint.jelly(root.brand, root.logo)
+                : root.focused ? Theme.focus : root.current ? Theme.low2 : Theme.low;
+            border-width: root.art ? 0px : Theme.edge-w; border-color: Theme.edge;
+            drop-shadow-blur: root.focused && !root.art && Theme.glow.alpha > 0 ? 30px : 0px;
+            drop-shadow-color: Theme.glow;
+            animate background { duration: Theme.quick; }
+            if root.has-cover: Image { width: parent.width; height: parent.height; source: root.cover; image-fit: ImageFit.cover; }
+            if !root.has-cover && root.icon < 0: Text {
+                x: 20px; width: parent.width - 40px;
+                text: root.label; color: Theme.fg; font-size: Theme.small; font-weight: Theme.strong;
+                wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center;
+            }
+            Gloss { r: root.r; strength: root.focused ? 1 : 0.45; on: Theme.gloss && !root.art; }
+            if !root.has-cover && root.icon >= 0: Icon {
+                icon: root.icon; width: root.icon-size * root.s * Icons.scale(Theme.icons, root.icon); height: self.width;
+                ink: root.focused ? Theme.focus-ink(root.brand) : root.current ? Theme.fg : Theme.mid;
+            }
+        }
+        // läuft gerade: kleiner Punkt unter der Kachel
+        Rectangle {
+            x: (parent.width - 8px) / 2; y: parent.height + 16px; width: 8px; height: 8px; border-radius: 4px;
+            background: root.focused ? Theme.fg : Theme.mid;
+            visible: root.running;
+        }
     }
 }
 
-// Pille mit Text oder Icon (Schnellaktionen, Vorschläge, Ordner)
+// Pille mit Text oder Icon (Schnellaktionen, Vorschläge, Ordner); `lead` = kleines Icon vor dem Text
+// (offene Fenster einer App). Lange Texte werden gekürzt.
 export component Pill inherits Rectangle {
     in property <string> label;
     in property <int> icon: -1;
-    in property <bool> focused;
+    in property <int> lead: -1;
     in property <bool> current;
+    in property <bool> focused;
     in property <length> h: 76px;
+    in property <float> appear: 1;
+    property <length> pad: root.lead >= 0 ? 28px : 36px;
+    property <length> gap: root.lead >= 0 ? 44px : 0px;     // Platz für das kleine Icon
+    property <float> g: root.focused ? 1 : 0;
+    animate g { duration: Theme.quick; easing: Theme.spring; }
+    property <float> s: (1 + 0.06 * root.g) * (1 - (1 - root.appear) * Theme.inflate);
     height: h;
-    width: icon >= 0 ? h : txt.preferred-width + 72px;
-    border-radius: h / 2;
-    background: focused ? Theme.fg : Theme.low;
-    transform-scale: focused ? 1.06 : 1.0;
-    animate background { duration: Theme.quick; }
-    animate transform-scale { duration: Theme.quick; easing: Theme.ease; }
-    txt := Text {
-        visible: root.icon < 0;
-        text: root.label; font-size: Theme.small; font-weight: 600;
-        color: root.focused ? Theme.bg : Theme.fg;
+    width: icon >= 0 ? h : min(txt.preferred-width + 2 * root.pad + root.gap, 520px);
+    Surface {
+        focused: root.focused; rest: Theme.low;
+        width: root.width * root.s; height: root.height * root.s;
+        x: (root.width - self.width) / 2; y: (root.height - self.height) / 2;
+        border-radius: self.height / 2;
     }
-    Icon { icon: root.icon; width: 30px; height: 30px; colorize: root.focused ? Theme.bg : Theme.fg; }
+    if root.lead >= 0 && root.icon < 0: Icon {
+        x: root.pad; width: 30px; height: 30px; icon: root.lead;
+        ink: root.focused ? Theme.on-focus : Theme.mid;
+    }
+    txt := Text {
+        x: root.pad + root.gap; width: parent.width - 2 * root.pad - root.gap;
+        visible: root.icon < 0;
+        text: root.label; font-size: Theme.small; font-weight: Theme.strong; overflow: elide;
+        horizontal-alignment: center; vertical-alignment: center;
+        color: root.focused ? Theme.on-focus : Theme.fg;
+    }
+    Icon { icon: root.icon; width: 30px * root.s; height: 30px * root.s; ink: root.focused ? Theme.on-focus : Theme.fg; }
+}
+
+// Öffnen und Schließen einer Ansicht (Ordner, Menü, Umschalter, App-Start). Jede Ansicht steckt in einem Enter.
+// `t` ist eine lineare Uhr 0..1 über Theme.enter; die Ansichten staffeln ihre Elemente damit selbst
+// (Motion.at, vom Fokus nach außen). `delay`: Inhalt erst, wenn der Morph den Bildschirm bedeckt.
+// `seq`: Rust zählt hoch → Öffnen noch einmal abspielen (Rückkehr aus einer App).
+// `leaving`: die vorige Ansicht bleibt kurz stehen und blendet aus (Überblendung statt hartem Schnitt).
+export component Enter inherits Rectangle {
+    in property <int> seq;
+    in property <duration> delay;
+    in property <bool> leaving;
+    out property <float> t: 0;
+    property <bool> snap;
+    property <float> gone: root.leaving ? 1 : 0;
+    animate t { duration: root.snap ? 0ms : Theme.enter; delay: root.snap ? 0ms : root.delay; easing: linear; }
+    animate gone { duration: 220ms; easing: Theme.ease; }
+    init => { root.t = 1; }
+    changed seq => { root.snap = true; root.t = 0; root.snap = false; root.t = 1; }
+    x: 0; y: 0; width: 1920px; height: 1080px;
+    opacity: Math.min(1, root.t * 5) * (1 - root.gone);
+    // Zugabe mit Grafikkarte: die ganze Ansicht zoomt auf bzw. beim Verlassen leicht weiter (Software ignoriert es)
+    transform-scale: (Theme.pop-from + (1 - Theme.pop-from) * Theme.curve(Math.min(1, root.t * 1.4))) * (1 + 0.04 * root.gone);
+    @children
 }
 
 // Bildunterschrift unter dem Fixpunkt
@@ -145,7 +345,7 @@ export component Caption inherits Rectangle {
     x: 0; width: 1920px; height: 110px;
     Text {
         x: 160px; y: 0; width: parent.width - 320px;
-        text: root.title; color: Theme.fg; font-size: Theme.big; font-weight: 600; letter-spacing: Theme.tight;
+        text: root.title; color: Theme.fg; font-size: Theme.big; font-weight: Theme.strong; letter-spacing: Theme.tight;
         horizontal-alignment: center; overflow: elide;
     }
     Text {
@@ -156,12 +356,14 @@ export component Caption inherits Rectangle {
 }
 
 // Kurze Rückmeldung oben mittig
-export component Toast inherits Rectangle {
+export component Toast inherits Surface {
     in property <string> text;
     in property <bool> shown;
+    focused: true;
     x: (1920px - self.width) / 2; y: shown ? 54px : 30px;
     width: t.preferred-width + 64px; height: 64px; border-radius: 32px;
-    background: Theme.fg; opacity: shown ? 1 : 0;
-    animate y, opacity { duration: 250ms; easing: Theme.ease; }
-    t := Text { text: root.text; color: Theme.bg; font-size: Theme.small; font-weight: 600; }
+    opacity: shown ? 1 : 0;
+    animate y { duration: Theme.pop; easing: Theme.spring; }
+    animate opacity { duration: 250ms; easing: Theme.ease; }
+    t := Text { text: root.text; color: Theme.on-focus; font-size: Theme.small; font-weight: Theme.strong; }
 }
